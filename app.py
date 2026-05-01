@@ -53,7 +53,7 @@ HTML_TEMPLATE = """
         <h1 class="display-5 fw-bold">Moving to a <span style="color: #38bdf8;">VPS</span></h1>
         <p class="lead text-secondary">We're moving our files to a faster server to improve your experience.</p>
         <div class="loader"></div>
-        <p class="small text-muted mt-4">Estimated downtime: A few moments.</p>
+        <p class="small text-muted mt-4">Estimated downtime: A few hours</p>
     </div>
 </body>
 </html>
