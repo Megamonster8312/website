@@ -1,3 +1,4 @@
+import json
 import os
 import time
 import secrets
@@ -9,18 +10,11 @@ from datetime import timedelta, datetime
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 import mimetypes
-from pymongo import MongoClient
-from bson import ObjectId
-import urllib.parse
 
 ### --- CONFIGURATION ---
 USER_HOME = "jacobjones"
 BASE = f"/home/{USER_HOME}" if os.path.exists(f"/home/{USER_HOME}") else os.path.dirname(os.path.abspath(__file__))
-
-# MongoDB setup
-MONGO_URI = "mongodb+srv://atlas-aureolin-river:<password>@cluster.mongodb.net/?retryWrites=true&w=majority"
-client = MongoClient(MONGO_URI)
-db = client['atlas-aureolin-river']
+DB_PATH = os.path.join(BASE, "data.json")
 
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME_TO_A_RANDOM_STRING")
 
@@ -67,191 +61,75 @@ def get_roblox_avatar_url(username):
         return DEFAULT_PROFILE_PIC
 
 def is_admin(username):
-    user_doc = db.users.find_one({"username": username})
-    return user_doc and "admin" in user_doc.get("roles", [])
+    db = load_db()
+    return username in db.get('admins', [])
 
 def get_display_name(username):
-    user_doc = db.users.find_one({"username": username})
-    return user_doc.get("display_name", username) if user_doc else username
+    db = load_db()
+    return db['users'].get(username, {}).get('display_name', username)
 
 def get_pfp(username):
-    user_doc = db.users.find_one({"username": username})
-    rbx = user_doc.get("rbx") if user_doc else None
+    db = load_db()
+    rbx = db['users'].get(username, {}).get('rbx')
     return get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
 
-def initialize_db():
-    # Check if the Mega user exists, if not create it
-    if not db.users.find_one({"username": "Mega"}):
-        mega_user = {
-            "username": "Mega",
-            "password": hash_password("defaultpass"),
-            "rbx": "Megamonster8312",
-            "must_reset_password": True,
-            "display_name": "Mega",
-            "avatar_file": None,
-            "roles": ["admin"]
-        }
-        db.users.insert_one(mega_user)
-        
-    # Ensure Mega is an admin
-    db.users.update_one(
-        {"username": "Mega"},
-        {"$addToSet": {"roles": "admin"}}
-    )
-    
-    # Initialize other collections with default values if they don't exist
-    if db.announcements.count_documents({}) == 0:
-        db.announcements.insert_one({
-            "id": "main_announcement",
-            "text": "Welcome to the site!"
-        })
-    
-    if db.messages.count_documents({}) == 0:
-        db.messages.insert_many([])
-
 def load_db():
-    initialize_db()
-    
-    # Get all users
-    users = {}
-    for user_doc in db.users.find():
-        users[user_doc["username"]] = {
-            "p": user_doc["password"],
-            "rbx": user_doc.get("rbx"),
-            "must_reset_password": user_doc.get("must_reset_password", False),
-            "display_name": user_doc.get("display_name", user_doc["username"]),
-            "avatar_file": user_doc.get("avatar_file")
-        }
-    
-    # Get all games
-    games = []
-    for game_doc in db.games.find():
-        games.append({
-            "title": game_doc["title"],
-            "creator": game_doc["creator"],
-            "thumb": game_doc.get("thumb", DEFAULT_GAME_THUMB),
-            "code": game_doc.get("code", ""),
-            "plays": game_doc.get("plays", 0),
-            "likes": game_doc.get("likes", 0),
-            "liked_by": game_doc.get("liked_by", [])
-        })
-    
-    # Get announcement
-    ann_doc = db.announcements.find_one({"id": "main_announcement"})
-    ann = ann_doc["text"] if ann_doc else "Welcome to the site!"
-    
-    # Get bans
-    bans = {}
-    for ban_doc in db.bans.find():
-        bans[ban_doc["username"]] = {
-            "reason": ban_doc["reason"],
-            "permanent": ban_doc.get("permanent", False),
-            "expires": ban_doc.get("expires", 0),
-            "issued_by": ban_doc.get("issued_by", "system"),
-            "issued_at": ban_doc.get("issued_at", time.time())
-        }
-    
-    # Get admins
-    admins = []
-    for admin_doc in db.users.find({"roles": "admin"}):
-        admins.append(admin_doc["username"])
-    
-    # Get messages
-    messages = []
-    for msg_doc in db.messages.find().sort("timestamp", 1).limit(100):
-        messages.append({
-            "user": msg_doc["user"],
-            "text": msg_doc["text"],
-            "timestamp": msg_doc["timestamp"]
-        })
-    
-    return {
-        "users": users,
-        "games": games,
-        "ann": ann,
-        "bans": bans,
-        "admins": admins,
-        "messages": messages
-    }
-
-def save_db(data):
-    # Update users
-    for username, user_info in data["users"].items():
-        db.users.update_one(
-            {"username": username},
-            {
-                "$set": {
-                    "password": user_info["p"],
-                    "rbx": user_info.get("rbx"),
-                    "must_reset_password": user_info.get("must_reset_password", False),
-                    "display_name": user_info.get("display_name", username),
-                    "avatar_file": user_info.get("avatar_file")
+    if not os.path.exists(DB_PATH):
+        init = {
+            "users": {
+                "Mega": {
+                    "p": hash_password("defaultpass"),
+                    "rbx": "Megamonster8312",
+                    "must_reset_password": True,
+                    "display_name": "Mega",
+                    "avatar_file": None
                 }
             },
-            upsert=True
-        )
-    
-    # Replace games
-    db.games.delete_many({})
-    for i, game in enumerate(data["games"]):
-        game_doc = {
-            "_id": i,
-            "title": game["title"],
-            "creator": game["creator"],
-            "thumb": game.get("thumb", DEFAULT_GAME_THUMB),
-            "code": game.get("code", ""),
-            "plays": game.get("plays", 0),
-            "likes": game.get("likes", 0),
-            "liked_by": game.get("liked_by", [])
+            "games": [],
+            "ann": "Welcome to the site!",
+            "bans": {},
+            "admins": ["Mega"],
+            "messages": []
         }
-        db.games.replace_one({"_id": i}, game_doc, upsert=True)
-    
-    # Update announcement
-    db.announcements.update_one(
-        {"id": "main_announcement"},
-        {"$set": {"text": data["ann"]}},
-        upsert=True
-    )
-    
-    # Replace bans
-    db.bans.delete_many({})
-    for username, ban_info in data["bans"].items():
-        ban_doc = {
-            "username": username,
-            "reason": ban_info["reason"],
-            "permanent": ban_info.get("permanent", False),
-            "expires": ban_info.get("expires", 0),
-            "issued_by": ban_info.get("issued_by", "system"),
-            "issued_at": ban_info.get("issued_at", time.time())
+        with open(DB_PATH, 'w') as f: json.dump(init, f, indent=4)
+        return init
+    with open(DB_PATH, 'r') as f:
+        try: return json.load(f)
+        except: return {
+            "users": {
+                "Mega": {
+                    "p": hash_password("defaultpass"),
+                    "rbx": "Megamonster8312",
+                    "must_reset_password": True,
+                    "display_name": "Mega",
+                    "avatar_file": None
+                }
+            },
+            "games": [],
+            "ann": "Welcome to the site!",
+            "bans": {},
+            "admins": ["Mega"],
+            "messages": []
         }
-        db.bans.insert_one(ban_doc)
-    
-    # Update admin roles
-    # First remove admin role from all users
-    db.users.update_many({}, {"$pull": {"roles": "admin"}})
-    # Then add admin role to specified users
-    for admin_username in data["admins"]:
-        db.users.update_one(
-            {"username": admin_username},
-            {"$addToSet": {"roles": "admin"}}
-        )
+
+def save_db(data):
+    with open(DB_PATH, 'w') as f:
+        json.dump(data, f, indent=4)
+        os.fsync(f.fileno())
 
 def is_banned(username):
-    ban_doc = db.bans.find_one({"username": username})
-    if not ban_doc:
+    db = load_db()
+    bans = db.get('bans', {})
+    if username not in bans:
         return False, None
-    
-    bans = load_db().get('bans', {})
-    ban_info = bans.get(username, {})
-    
+    ban_info = bans[username]
     if ban_info.get('permanent', False):
         return True, ban_info
-    
     expiry = ban_info.get('expires', 0)
     if expiry > 0 and time.time() > expiry:
-        db.bans.delete_one({"username": username})
+        del bans[username]
+        save_db(db)
         return False, None
-    
     return True, ban_info
 
 ### --- CSS (Emerald UI) ---
@@ -715,7 +593,7 @@ setInterval(function(){
 ### --- MIDDLEWARE ---
 @app.before_request
 def security_check():
-    db_data = load_db()
+    db = load_db()
     u = session.get('u')
     public_routes = ['login', 'api_status', 'static', 'logout', 'banned_page', 'reset_password', 'api_messages']
     if request.endpoint in public_routes:
@@ -726,18 +604,18 @@ def security_check():
             session['banned'] = True
             if request.endpoint != 'banned_page':
                 return redirect(url_for('banned_page'))
-        user_doc = db.users.find_one({"username": u})
-        if user_doc and user_doc.get('must_reset_password', False):
+        user_data = db['users'].get(u, {})
+        if user_data.get('must_reset_password', False):
             if request.endpoint not in ['reset_password']:
                 return redirect(url_for('reset_password'))
-        if user_doc and not user_doc.get('rbx'):
+        if u in db['users'] and not db['users'][u].get('rbx'):
             if request.endpoint not in ['link_roblox', 'reset_password']:
                 return redirect(url_for('link_roblox'))
 
 ### --- ROUTES ---
 @app.route('/api/status')
 def api_status():
-    db_data = load_db()
+    db = load_db()
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
     return jsonify({"u": u, "banned": banned})
@@ -755,6 +633,7 @@ def banned_page():
 @app.route('/reset_password', methods=['GET', 'POST'])
 def reset_password():
     if 'u' not in session: return redirect(url_for('login'))
+    db = load_db()
     username = session['u']
     if request.method == 'POST':
         new_password = request.form.get('new_password', '').strip()
@@ -765,23 +644,16 @@ def reset_password():
         if new_password != confirm_password:
             error = "Passwords do not match."
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS, error=error)
-        db.users.update_one(
-            {"username": username},
-            {
-                "$set": {
-                    "password": hash_password(new_password),
-                    "must_reset_password": False
-                }
-            }
-        )
+        db['users'][username]['p'] = hash_password(new_password)
+        db['users'][username]['must_reset_password'] = False
+        save_db(db)
         return redirect(url_for('home'))
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2><p style="color: #9a9aae; margin-bottom: 24px;">Your account was created by an administrator. Please set a secure password.</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
 
 def get_layout(active):
-    db_data = load_db()
+    db = load_db()
     u = session.get('u', '')
-    user_doc = db.users.find_one({"username": u})
-    rbx = user_doc.get('rbx') if user_doc else None
+    rbx = db['users'].get(u, {}).get('rbx')
     pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     is_user_admin = is_admin(u)
     display_name = get_display_name(u)
@@ -793,8 +665,8 @@ def get_layout(active):
         active_class = "active" if active == name else ""
         sidebar_items.append(f'<a href="{url}" class="nav-item {active_class}"><i class="fas {icon}"></i><span>{name}</span></a>')
     sidebar = f'''<div class="sidebar">{" ".join(sidebar_items)}<div class="divider"></div><a href="/logout" class="nav-item logout-item"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a></div>'''
-    announcement = f'<div class="announcement"><i class="fas fa-bullhorn"></i> {db_data.get("ann", "") or "All systems operational"}</div>'
-    return {"header": header, "sidebar": sidebar, "announcement": announcement, "db": db_data, "u": u, "live": LIVE_JS, "css": CSS}
+    announcement = f'<div class="announcement"><i class="fas fa-bullhorn"></i> {db.get("ann", "") or "All systems operational"}</div>'
+    return {"header": header, "sidebar": sidebar, "announcement": announcement, "db": db, "u": u, "live": LIVE_JS, "css": CSS}
 
 @app.route('/')
 def home():
@@ -807,54 +679,43 @@ def games():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Games")
     games_list = []
-    for idx, game in enumerate(db.games.find()):
-        games_list.append({
-            'id': idx,
-            'title': game.get('title'),
-            'creator': game.get('creator'),
-            'thumb': game.get('thumb', DEFAULT_GAME_THUMB),
-            'creator_display': get_display_name(game.get('creator'))
-        })
+    for idx, game in enumerate(c['db']['games']):
+        games_list.append({'id': idx, 'title': game.get('title'), 'creator': game.get('creator'), 'thumb': game.get('thumb', DEFAULT_GAME_THUMB), 'creator_display': get_display_name(game.get('creator'))})
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_admin(u) %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div><script>{{ live|safe }}</script></body></html>""", **c, games=games_list, DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB, is_admin=is_admin, get_display_name=get_display_name)
 
 @app.route('/delete_game/<int:gid>')
 def delete_game(gid):
     if 'u' not in session: return redirect(url_for('login'))
-    game = db.games.find_one({"_id": gid})
-    if not game: return "Game not found", 404
+    db = load_db()
+    if gid >= len(db['games']): return "Game not found", 404
+    game = db['games'][gid]
     if game['creator'] != session['u'] and not is_admin(session['u']): return redirect(url_for('games'))
-    db.games.delete_one({"_id": gid})
+    db['games'].pop(gid)
+    save_db(db)
     return redirect(url_for('games'))
 
 @app.route('/profile/<name>')
 def profile(name):
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Users")
-    user_doc = db.users.find_one({"username": name})
-    if not user_doc: return "User not found", 404
-    rbx = user_doc.get('rbx')
+    target = c['db']['users'].get(name)
+    if not target: return "User not found", 404
+    rbx = target.get('rbx')
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     is_admin_user = is_admin(name)
     display_name = get_display_name(name)
-    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card profile-container"><img src="{{ full_avatar }}" class="profile-avatar" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div class="profile-name">{{ display_name }}{% if is_admin_user %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="profile-display-name"><i class="fas fa-at"></i> @{{ name }}</div><div class="profile-roblox"><i class="fab fa-roblox"></i> {{ t_rbx }}</div></div></div></div></div><script>{{ live|safe }}</script></body></html>""", **c, full_avatar=full_avatar, t_rbx=user_doc.get('rbx'), name=name, display_name=display_name, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC, is_admin_user=is_admin_user)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card profile-container"><img src="{{ full_avatar }}" class="profile-avatar" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div class="profile-name">{{ display_name }}{% if is_admin_user %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="profile-display-name"><i class="fas fa-at"></i> @{{ name }}</div><div class="profile-roblox"><i class="fab fa-roblox"></i> {{ t_rbx }}</div></div></div></div></div><script>{{ live|safe }}</script></body></html>""", **c, full_avatar=full_avatar, t_rbx=target.get('rbx'), name=name, display_name=display_name, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC, is_admin_user=is_admin_user)
 
 @app.route('/users')
 def users():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Users")
     user_list = []
-    for user_doc in db.users.find():
-        name = user_doc["username"]
+    for name, data in c['db']['users'].items():
         banned, _ = is_banned(name)
-        rbx = user_doc.get('rbx')
+        rbx = data.get('rbx')
         pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-        user_list.append({
-            'name': name,
-            'display_name': get_display_name(name),
-            'pfp': pfp,
-            'banned': banned,
-            'is_admin': is_admin(name)
-        })
+        user_list.append({'name': name, 'display_name': get_display_name(name), 'pfp': pfp, 'banned': banned, 'is_admin': is_admin(name)})
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-users"></i> Community</h2><div class="grid">{% for usr in user_list %}<div class="card game-card" onclick="location.href='/profile/{{usr.name}}'"><img src="{{usr.pfp}}" class="media-preview" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div class="media-title">{{usr.display_name}}{% if usr.is_admin %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="media-creator"><i class="fas fa-at"></i> @{{usr.name}}</div>{% if usr.banned %}<div style="color: #f87171; font-weight: 500;">Suspended</div>{% endif %}</div>{% endfor %}</div></div></div><script>{{ live|safe }}</script></body></html>""", **c, user_list=user_list, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC)
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
@@ -863,10 +724,9 @@ def link_roblox():
     if request.method == 'POST':
         rbx = request.form.get('rbx_user').strip()
         if rbx:
-            db.users.update_one(
-                {"username": session['u']},
-                {"$set": {"rbx": rbx}}
-            )
+            db = load_db()
+            db['users'][session['u']]['rbx'] = rbx
+            save_db(db)
             return redirect(url_for('home'))
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
 
@@ -874,38 +734,29 @@ def link_roblox():
 def login():
     if request.method == 'POST':
         u, p = request.form.get('u', '').strip(), request.form.get('p', '').strip()
-        user_doc = db.users.find_one({"username": u})
+        d = load_db()
         banned, ban_info = is_banned(u)
         if banned:
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Suspended</h1><p><strong>Reason:</strong> {{ reason }}</p><a href="/" class="btn btn-primary" style="text-decoration: none;">Return</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS, reason=ban_info['reason'])
-        if user_doc:
-            stored_password = user_doc["password"]
+        if u in d['users']:
+            stored_password = d['users'][u]['p']
             if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
                 if stored_password == hash_password(p):
                     session.permanent = True
                     session['u'] = u
-                    if user_doc.get('must_reset_password', False): return redirect(url_for('reset_password'))
+                    if d['users'][u].get('must_reset_password', False): return redirect(url_for('reset_password'))
                     return redirect(url_for('home'))
             else:
                 if stored_password == p:
-                    db.users.update_one(
-                        {"username": u},
-                        {"$set": {"password": hash_password(p)}}
-                    )
+                    d['users'][u]['p'] = hash_password(p)
+                    save_db(d)
                     session.permanent = True
                     session['u'] = u
-                    if user_doc.get('must_reset_password', False): return redirect(url_for('reset_password'))
+                    if d['users'][u].get('must_reset_password', False): return redirect(url_for('reset_password'))
                     return redirect(url_for('home'))
-        elif user_doc is None and u != "":
-            db.users.insert_one({
-                "username": u,
-                "password": hash_password(p),
-                "rbx": None,
-                "must_reset_password": False,
-                "display_name": u,
-                "avatar_file": None,
-                "roles": []
-            })
+        elif u not in d['users'] and u != "":
+            d['users'][u] = {"p": hash_password(p), "rbx": None, "must_reset_password": False, "display_name": u, "avatar_file": None}
+            save_db(d)
             session.permanent = True
             session['u'] = u
             return redirect(url_for('home'))
@@ -917,42 +768,16 @@ def create_edit(gid=None):
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Create")
     g = None
-    if gid is not None:
-        game_doc = db.games.find_one({"_id": gid})
-        if game_doc:
-            g = {
-                "title": game_doc.get("title"),
-                "creator": game_doc.get("creator"),
-                "thumb": game_doc.get("thumb", DEFAULT_GAME_THUMB),
-                "code": game_doc.get("code", ""),
-                "plays": game_doc.get("plays", 0),
-                "likes": game_doc.get("likes", 0),
-                "liked_by": game_doc.get("liked_by", [])
-            }
-            g['id'] = gid
-            if g['creator'] != session['u'] and not is_admin(session['u']): return redirect(url_for('home'))
-    
+    if gid is not None and gid < len(c['db']['games']):
+        g = c['db']['games'][gid].copy()
+        g['id'] = gid
+        if g['creator'] != session['u'] and not is_admin(session['u']): return redirect(url_for('home'))
     if request.method == 'POST':
-        new_g = {
-            "title": request.form.get('t'),
-            "creator": session['u'],
-            "thumb": request.form.get('i') or DEFAULT_GAME_THUMB,
-            "code": request.form.get('c'),
-            "plays": g.get('plays', 0) if g else 0,
-            "likes": g.get('likes', 0) if g else 0,
-            "liked_by": g.get('liked_by', []) if g else []
-        }
-        if gid is not None and g:
-            db.games.update_one({"_id": gid}, {"$set": new_g})
-        else:
-            # Find next available ID
-            max_id = 0
-            for game in db.games.find().sort("_id", -1).limit(1):
-                max_id = game["_id"] + 1
-            new_g["_id"] = max_id
-            db.games.insert_one(new_g)
+        new_g = {"title": request.form.get('t'), "creator": session['u'], "thumb": request.form.get('i') or DEFAULT_GAME_THUMB, "code": request.form.get('c'), "plays": g.get('plays', 0) if g else 0, "likes": g.get('likes', 0) if g else 0, "liked_by": g.get('liked_by', []) if g else []}
+        if gid is not None and g: c['db']['games'][gid] = new_g
+        else: c['db']['games'].append(new_g)
+        save_db(c['db'])
         return redirect(url_for('games'))
-    
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> {% if g %}Edit Game{% else %}Create Game{% endif %}</h2><div class="card"><form method="post"><div class="form-group"><label>Game Title</label><input name="t" value="{{ g.title if g else '' }}" required></div><div class="form-group"><label>Thumbnail URL</label><input name="i" value="{{ g.thumb if g else '' }}" placeholder="https://..."><small style="color:#9a9aae;">Leave empty for default thumbnail</small></div><div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" rows="20">{{ g.code if g else '' }}</textarea><small style="color:#9a9aae;">Paste your game's HTML/CSS/JS code here</small></div><div style="display: flex; gap: 12px; flex-wrap: wrap;"><button type="submit" class="btn btn-primary">Save Game</button><a href="/games" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""", **c, g=g)
 
 @app.route('/admin', methods=['GET', 'POST'])
@@ -963,138 +788,103 @@ def admin():
         action = request.form.get('action')
         if action == 'create_user':
             username = request.form.get('new_username', '').strip()
-            if username and not db.users.find_one({"username": username}):
+            if username and username not in c['db']['users']:
                 random_password = generate_random_password(8)
-                db.users.insert_one({
-                    "username": username,
-                    "password": hash_password(random_password),
-                    "rbx": None,
-                    "must_reset_password": True,
-                    "display_name": username,
-                    "avatar_file": None,
-                    "roles": []
-                })
+                c['db']['users'][username] = {"p": hash_password(random_password), "rbx": None, "must_reset_password": True, "display_name": username, "avatar_file": None}
+                save_db(c['db'])
                 session['last_created_password'] = random_password
                 session['last_created_user'] = username
             return redirect(url_for('admin'))
         elif action == 'update_display_name':
             username = request.form.get('display_name_user', '').strip()
             new_display_name = request.form.get('new_display_name', '').strip()
-            if username and new_display_name:
-                db.users.update_one(
-                    {"username": username},
-                    {"$set": {"display_name": new_display_name}}
-                )
+            if username and username in c['db']['users'] and new_display_name:
+                c['db']['users'][username]['display_name'] = new_display_name
+                save_db(c['db'])
                 session['display_name_updated'] = username
             return redirect(url_for('admin'))
         elif action == 'add_admin':
             username = request.form.get('admin_username', '').strip()
-            if username:
-                db.users.update_one(
-                    {"username": username},
-                    {"$addToSet": {"roles": "admin"}}
-                )
-                session['admin_added'] = username
+            if username and username in c['db']['users']:
+                admins = c['db'].get('admins', [])
+                if username not in admins:
+                    admins.append(username)
+                    c['db']['admins'] = admins
+                    save_db(c['db'])
+                    session['admin_added'] = username
             return redirect(url_for('admin'))
         elif action == 'remove_admin':
             username = request.form.get('remove_admin_username', '').strip()
-            if username:
-                db.users.update_one(
-                    {"username": username},
-                    {"$pull": {"roles": "admin"}}
-                )
-                session['admin_removed'] = username
+            if username and username in c['db'].get('admins', []):
+                admins = c['db'].get('admins', [])
+                if username in admins:
+                    admins.remove(username)
+                    c['db']['admins'] = admins
+                    save_db(c['db'])
+                    session['admin_removed'] = username
             return redirect(url_for('admin'))
         elif action == 'ban':
             username = request.form.get('ban_user')
             reason = request.form.get('ban_reason')
             duration = request.form.get('ban_duration')
             duration_value = int(request.form.get('ban_duration_value', 0))
-            if username:
+            if username and username in c['db']['users']:
+                bans = c['db'].get('bans', {})
                 expires = 0
                 permanent = False
-                if duration == 'permanent': 
-                    permanent = True
-                elif duration == 'hours': 
-                    expires = time.time() + (duration_value * 3600)
-                elif duration == 'days': 
-                    expires = time.time() + (duration_value * 86400)
-                elif duration == 'weeks': 
-                    expires = time.time() + (duration_value * 604800)
-                
-                ban_doc = {
-                    "username": username,
-                    "reason": reason,
-                    "permanent": permanent,
-                    "expires": expires,
-                    "issued_by": session.get('u'),
-                    "issued_at": time.time()
-                }
-                db.bans.update_one(
-                    {"username": username},
-                    {"$set": ban_doc},
-                    upsert=True
-                )
+                if duration == 'permanent': permanent = True
+                elif duration == 'hours': expires = time.time() + (duration_value * 3600)
+                elif duration == 'days': expires = time.time() + (duration_value * 86400)
+                elif duration == 'weeks': expires = time.time() + (duration_value * 604800)
+                bans[username] = {'reason': reason, 'permanent': permanent, 'expires': expires, 'issued_by': session.get('u'), 'issued_at': time.time()}
+                c['db']['bans'] = bans
+                save_db(c['db'])
             return redirect(url_for('admin'))
         elif action == 'unban':
             username = request.form.get('unban_user')
-            if username:
-                db.bans.delete_one({"username": username})
+            if username and username in c['db'].get('bans', {}):
+                del c['db']['bans'][username]
+                save_db(c['db'])
             return redirect(url_for('admin'))
         elif 'a' in request.form:
-            db.announcements.update_one(
-                {"id": "main_announcement"},
-                {"$set": {"text": request.form.get('a', '')}},
-                upsert=True
-            )
+            c['db']['ann'] = request.form.get('a', '')
+            save_db(c['db'])
             return redirect(url_for('admin'))
-    
     last_password = session.pop('last_created_password', None)
     last_user = session.pop('last_created_user', None)
     admin_added = session.pop('admin_added', None)
     admin_removed = session.pop('admin_removed', None)
     display_name_updated = session.pop('display_name_updated', None)
     users_list = []
-    for user_doc in db.users.find():
-        username = user_doc["username"]
+    for username, user_data in c['db']['users'].items():
         banned, _ = is_banned(username)
-        users_list.append({
-            'name': username,
-            'display_name': user_doc.get('display_name', username),
-            'banned': banned,
-            'must_reset': user_doc.get('must_reset_password', False),
-            'is_admin': 'admin' in user_doc.get('roles', [])
-        })
-    current_admins = [user["username"] for user in db.users.find({"roles": "admin"})]
+        users_list.append({'name': username, 'display_name': user_data.get('display_name', username), 'banned': banned, 'must_reset': user_data.get('must_reset_password', False), 'is_admin': username in c['db'].get('admins', [])})
+    current_admins = c['db'].get('admins', [])
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2><div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-success">Create Account</button></form></div>{% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background: #1a1a24; padding: 4px 8px; border-radius: 8px;">{{ last_password }}</code></p><p style="color: #fbbf24; margin-top: 8px;">⚠️ User must reset password on first login.</p></div>{% endif %}{% if display_name_updated %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}{% if admin_added %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}{% if admin_removed %}<div class="card" style="border: 1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div><div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display: flex; gap: 20px; flex-wrap: wrap;"><form method="post" style="flex: 1;"><input type="hidden" name="action" value="add_admin"><div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form><form method="post" style="flex: 1;"><input type="hidden" name="action" value="remove_admin"><div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width: 100%;"></div><button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top: 16px;"><strong>Current Admins:</strong><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">{% for admin in current_admins %}<span style="background: rgba(124, 184, 255, 0.15); padding: 4px 12px; border-radius: 20px;"><i class="fas fa-crown" style="color: #7cb8ff;"></i> {{ admin }}</span>{% endfor %}</div></div>{% endif %}</div><div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{db.ann}}" placeholder="Announcement text" style="width: 100%;"></div><button type="submit" class="btn btn-primary">Update Announcement</button></form></div><div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width: 100%;"></div><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban User</button></div></form></div><div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-primary">Unban User</button></form></div><div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color: #fbbf24;">Reset Required</span>{% else %}<span style="color: #3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c, users_list=users_list, last_password=last_password, last_user=last_user, admin_added=admin_added, admin_removed=admin_removed, display_name_updated=display_name_updated, current_admins=current_admins)
 
 @app.route('/play/<int:gid>')
 def play(gid):
-    game = db.games.find_one({"_id": gid})
-    if not game: return "Game not found", 404
-    # Increment plays
-    db.games.update_one(
-        {"_id": gid},
-        {"$inc": {"plays": 1}}
-    )
-    # Update game variable to reflect increment
+    db = load_db()
+    if gid >= len(db['games']): return "Game not found", 404
+    game = db['games'][gid]
     game['plays'] = game.get('plays', 0) + 1
+    save_db(db)
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);animation:slideInUp 0.5s ease;}.game-title{font-size:16px;font-weight:600;color:#ffffff;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;font-weight:500;transition:all 0.3s ease;text-decoration:none;}.back-btn:hover{background:rgba(255,255,255,0.15);transform:scale(1.05);text-decoration:none;}@keyframes slideInUp{from{opacity:0;transform:translateY(-30px);}to{opacity:1;transform:translateY(0);}}#game-frame{width:100%;height:100vh;border:none;background:#0f0f13;}</style></head><body><div class="game-bar"><span class="game-title"><i class="fas fa-gamepad" style="margin-right:8px;"></i>{{ game.title }}</span><button class="back-btn" onclick="location.href='/games'"><i class="fas fa-arrow-left"></i> Exit Game</button></div><iframe id="game-frame" srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="margin-top:55px;height:calc(100vh - 55px);"></iframe><script>{{ live|safe }}</script></body></html>""", game=game)
 
 @app.route('/chat')
 def chat():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Chat")
-    messages = list(db.messages.find().sort("timestamp", 1).limit(10))
+    messages = c['db'].get('messages', [])[-10:]
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-comments"></i> Chat</h2><div class="card"><div style="background: rgba(255,255,255,0.1); padding: 12px; border-radius: 12px; margin-bottom: 16px; font-size: 14px; color: #7cb8ff;"><i class="fas fa-info-circle"></i> <strong>Chat Info:</strong> This chat updates automatically every 3 seconds. While typing, updates pause to avoid interrupting your message composition.</div><div id="chat-messages" style="height: 400px; overflow-y: auto; padding: 16px; background: rgba(20,20,28,0.5); border-radius: 16px; margin-bottom: 16px;">{% for msg in messages %}<div class="chat-message" data-timestamp="{{msg.timestamp}}"><div style="margin-bottom:12px; padding:8px 12px; background: rgba(30,30,40,0.7); border-radius:8px; display:flex; align-items:flex-start;"><img src="{{ get_pfp(msg.user) }}" style="width:30px; height:30px; border-radius:50%; margin-right:10px;" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div style="display:flex; align-items:baseline; gap:8px;"><strong style="color:#7cb8ff;">{{ get_display_name(msg.user) }}</strong><span style="font-size:0.8em; color:#8b8b9e;">{{ msg.timestamp }}</span></div><div style="margin-top:4px; line-height:1.4;">{{ msg.text }}</div></div></div></div>{% endfor %}{% if not messages %}<div style="text-align:center; color:#8b8b9e; padding:20px;">No messages yet. Be the first to chat!</div>{% endif %}</div><form method="post" action="/send_message" style="display:flex; gap:8px;" id="chatForm"><input type="text" name="message" id="messageInput" placeholder="Type your message..." required style="flex:1; padding:12px 16px; background:rgba(20,20,28,0.9); border:1px solid rgba(255,255,255,0.08); border-radius:16px; color:#e0e0e8;"><button type="submit" class="btn btn-primary" style="white-space:nowrap;"><i class="fas fa-paper-plane"></i> Send</button></form></div></div></div><script>let isTyping=false;let refreshInterval;let lastTimestamp=null;const messageElements=document.querySelectorAll('.chat-message');if(messageElements.length>0){lastTimestamp=Array.from(messageElements).map(el=>el.getAttribute('data-timestamp')).sort().pop();}document.getElementById('messageInput').addEventListener('focus',()=>{isTyping=true;});document.getElementById('messageInput').addEventListener('blur',()=>{setTimeout(()=>{isTyping=false;},1000);});function updateMessages(){if(!isTyping){fetch('/api/messages?since='+encodeURIComponent(lastTimestamp||'')).then(r=>r.json()).then(data=>{if(data.new_messages&&data.new_messages.length>0){const chatContainer=document.getElementById('chat-messages');data.new_messages.forEach(msg=>{const div=document.createElement('div');div.className='chat-message';div.setAttribute('data-timestamp',msg.timestamp);div.innerHTML=`<div style="margin-bottom:12px; padding:8px 12px; background: rgba(30,30,40,0.7); border-radius:8px; display:flex; align-items:flex-start;"><img src="${msg.pfp}" style="width:30px; height:30px; border-radius:50%; margin-right:10px;" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div style="display:flex; align-items:baseline; gap:8px;"><strong style="color:#7cb8ff;">${msg.display_name}</strong><span style="font-size:0.8em; color:#8b8b9e;">${msg.timestamp}</span></div><div style="margin-top:4px; line-height:1.4;">${msg.text}</div></div></div>`;chatContainer.appendChild(div);});lastTimestamp=data.last_timestamp;chatContainer.scrollTop=chatContainer.scrollHeight;}}).catch(err=>console.log('Update failed:',err));}}refreshInterval=setInterval(updateMessages,3000);document.getElementById('chatForm').addEventListener('submit',function(e){clearInterval(refreshInterval);});function scrollToBottom(){const chatMessages=document.getElementById('chat-messages');chatMessages.scrollTop=chatMessages.scrollHeight;}scrollToBottom();</script><script>{{ live|safe }}</script></body></html>""", **c, messages=messages, get_display_name=get_display_name, get_pfp=get_pfp, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC)
 
 @app.route('/api/messages')
 def api_messages():
     if 'u' not in session: return jsonify({'error': 'Not logged in'}), 401
     since_timestamp = request.args.get('since', type=str)
-    all_messages = list(db.messages.find().sort("timestamp", 1))
-    
+    db = load_db()
+    all_messages = db.get('messages', [])
     if since_timestamp:
         try:
             since_time = datetime.strptime(since_timestamp, "%Y-%m-%d %H:%M:%S")
@@ -1102,20 +892,18 @@ def api_messages():
             for msg in all_messages:
                 msg_time = datetime.strptime(msg['timestamp'], "%Y-%m-%d %H:%M:%S")
                 if msg_time > since_time:
-                    msg_with_info = dict(msg)
+                    msg_with_info = msg.copy()
                     msg_with_info['display_name'] = get_display_name(msg['user'])
                     msg_with_info['pfp'] = get_pfp(msg['user'])
                     new_messages.append(msg_with_info)
         except ValueError:
-            new_messages = [{'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user']), **dict(m)} for m in all_messages]
+            new_messages = [{'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user']), **m} for m in all_messages]
     else:
-        new_messages = [{'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user']), **dict(m)} for m in all_messages]
-    
+        new_messages = [{'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user']), **m} for m in all_messages]
     last_timestamp = since_timestamp
     if new_messages:
         timestamps = [datetime.strptime(m['timestamp'], "%Y-%m-%d %H:%M:%S") for m in new_messages]
         last_timestamp = max(timestamps).strftime("%Y-%m-%d %H:%M:%S")
-    
     return jsonify({'new_messages': new_messages, 'last_timestamp': last_timestamp})
 
 @app.route('/send_message', methods=['POST'])
@@ -1124,20 +912,12 @@ def send_message():
     message_text = request.form.get('message', '').strip()
     if not message_text: return redirect(url_for('chat'))
     try:
+        db = load_db()
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        message = {
-            "user": session['u'],
-            "text": message_text,
-            "timestamp": timestamp
-        }
-        # Keep only the last 100 messages
-        db.messages.insert_one(message)
-        all_messages = list(db.messages.find().sort("timestamp", 1))
-        if len(all_messages) > 100:
-            # Delete oldest messages beyond 100
-            old_messages = db.messages.find().sort("timestamp", 1).limit(len(all_messages) - 100)
-            for old_msg in old_messages:
-                db.messages.delete_one({"_id": old_msg["_id"]})
+        message = {"user": session['u'], "text": message_text, "timestamp": timestamp}
+        db['messages'].append(message)
+        db['messages'] = db['messages'][-100:]
+        save_db(db)
     except Exception as e:
         print(f"Error saving message: {e}")
     return redirect(url_for('chat'))
@@ -1148,8 +928,11 @@ def logout():
     return redirect(url_for('login'))
 
 if __name__ == '__main__':
-    initialize_db()
-    print("📌 Database initialized with MongoDB")
+    db = load_db()
+    if 'Mega' in db.get('users', {}) and 'Mega' not in db.get('admins', []):
+        db['admins'].append('Mega')
+        save_db(db)
+    print("📌 Mega added as default admin")
     import sys
     debug_mode = '--debug' in sys.argv
     port = int(os.environ.get("PORT", 3000))
