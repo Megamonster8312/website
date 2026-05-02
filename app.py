@@ -13,9 +13,17 @@ import mimetypes
 from supabase import create_client, Client
 
 ### --- CONFIGURATION ---
+# Initialize Supabase client
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+# Add error handling during client creation
+try:
+    supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+    print("✅ Supabase client initialized.")
+except Exception as e:
+    print(f"❌ Error initializing Supabase client: {e}")
+    supabase = None # Placeholder to prevent crashes if URL/KEY missing
 
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME_TO_A_RANDOM_STRING")
 
@@ -30,6 +38,7 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 
 # --- Helper Functions ---
 def hash_password(password):
+    """Only used for generating the initial defaultpass hash."""
     return hashlib.sha256(password.encode()).hexdigest()
 
 def generate_random_password(length=8):
@@ -60,46 +69,76 @@ def get_roblox_avatar_url(username):
         return DEFAULT_PROFILE_PIC
 
 def is_admin(username):
-    response = supabase.table("users").select("username").eq("username", username).execute()
-    if len(response.data) == 0:
+    if not supabase:
         return False
-    
-    response = supabase.table("admins").select("username").eq("username", username).execute()
-    return len(response.data) > 0
+    try:
+        response = supabase.table("users").select("username").eq("username", username).execute()
+        if len(response.data) == 0:
+            return False
+        
+        response = supabase.table("admins").select("username").eq("username", username).execute()
+        return len(response.data) > 0
+    except Exception as e:
+        print(f"Error checking admin status for {username}: {e}")
+        return False
 
 def get_display_name(username):
-    response = supabase.table("users").select("display_name").eq("username", username).execute()
-    if len(response.data) > 0:
-        return response.data[0].get('display_name', username)
-    return username
+    if not supabase:
+        return username
+    try:
+        response = supabase.table("users").select("display_name").eq("username", username).execute()
+        if len(response.data) > 0:
+            return response.data[0].get('display_name', username)
+        return username
+    except Exception as e:
+        print(f"Error getting display name for {username}: {e}")
+        return username
 
 def get_pfp(username):
-    response = supabase.table("users").select("rbx").eq("username", username).execute()
-    if len(response.data) > 0:
-        rbx = response.data[0].get('rbx')
-        return get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-    return DEFAULT_PROFILE_PIC
+    if not supabase:
+        return DEFAULT_PROFILE_PIC
+    try:
+        response = supabase.table("users").select("rbx").eq("username", username).execute()
+        if len(response.data) > 0:
+            rbx = response.data[0].get('rbx')
+            return get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
+        return DEFAULT_PROFILE_PIC
+    except Exception as e:
+        print(f"Error getting profile picture for {username}: {e}")
+        return DEFAULT_PROFILE_PIC
 
 def count_pending_applications():
-    response = supabase.table("applications").select("*").eq("status", "pending").execute()
-    return len(response.data)
+    if not supabase:
+        return 0
+    try:
+        response = supabase.table("applications").select("*").eq("status", "pending").execute()
+        return len(response.data)
+    except Exception as e:
+        print(f"Error counting pending applications: {e}")
+        return 0
 
 def is_banned(username):
-    response = supabase.table("bans").select("*").eq("username", username).execute()
-    if len(response.data) == 0:
+    if not supabase:
         return False, None
-    
-    ban_info = response.data[0]
-    if ban_info.get('permanent', False):
+    try:
+        response = supabase.table("bans").select("*").eq("username", username).execute()
+        if len(response.data) == 0:
+            return False, None
+        
+        ban_info = response.data[0]
+        if ban_info.get('permanent', False):
+            return True, ban_info
+        
+        expiry = ban_info.get('expires', 0)
+        if expiry > 0 and time.time() > expiry:
+            # Remove expired ban
+            supabase.table("bans").delete().eq("username", username).execute()
+            return False, None
+        
         return True, ban_info
-    
-    expiry = ban_info.get('expires', 0)
-    if expiry > 0 and time.time() > expiry:
-        # Remove expired ban
-        supabase.table("bans").delete().eq("username", username).execute()
+    except Exception as e:
+        print(f"Error checking ban status for {username}: {e}")
         return False, None
-    
-    return True, ban_info
 
 ### --- CSS (Emerald UI) ---
 CSS = """
@@ -614,19 +653,31 @@ def security_check():
             if request.endpoint != 'banned_page':
                 return redirect(url_for('banned_page'))
         
-        response = supabase.table("users").select("must_reset_password").eq("username", u).execute()
-        if len(response.data) > 0:
-            user_data = response.data[0]
-            if user_data.get('must_reset_password', False):
-                if request.endpoint not in ['reset_password']:
-                    return redirect(url_for('reset_password'))
-        
-        response = supabase.table("users").select("rbx").eq("username", u).execute()
-        if len(response.data) > 0:
-            user_data = response.data[0]
-            if not user_data.get('rbx'):
-                if request.endpoint not in ['link_roblox', 'reset_password']:
-                    return redirect(url_for('link_roblox'))
+        if not supabase:
+            return "Database unavailable", 500
+
+        try:
+            response = supabase.table("users").select("must_reset_password").eq("username", u).execute()
+            if len(response.data) > 0:
+                user_data = response.data[0]
+                if user_data.get('must_reset_password', False):
+                    if request.endpoint not in ['reset_password']:
+                        return redirect(url_for('reset_password'))
+        except:
+            # If fetching user data fails, assume no reset needed or handle gracefully
+            pass
+
+        try:
+            response = supabase.table("users").select("rbx").eq("username", u).execute()
+            if len(response.data) > 0:
+                user_data = response.data[0]
+                if not user_data.get('rbx'):
+                    if request.endpoint not in ['link_roblox', 'reset_password']:
+                        return redirect(url_for('link_roblox'))
+        except:
+            # If fetching user data fails, assume no rbx or handle gracefully
+            pass
+
 
 ### --- ROUTES ---
 @app.route('/api/status')
@@ -649,6 +700,10 @@ def banned_page():
 def reset_password():
     if 'u' not in session: return redirect(url_for('login'))
     username = session['u']
+
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         new_password = request.form.get('new_password', '').strip()
         confirm_password = request.form.get('confirm_password', '').strip()
@@ -659,23 +714,33 @@ def reset_password():
             error = "Passwords do not match."
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS, error=error)
         
-        # Update user password in Supabase
-        supabase.table("users").update({
-            "p": hash_password(new_password),
-            "must_reset_password": False
-        }).eq("username", username).execute()
+        # Update user password in Supabase (store plain text)
+        try:
+            supabase.table("users").update({
+                "p": new_password,  # Store plain text
+                "must_reset_password": False
+            }).eq("username", username).execute()
+        except Exception as e:
+            print(f"Error updating password for {username}: {e}")
+            return "Error updating password", 500
         
         return redirect(url_for('home'))
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2><p style="color: #9a9aae; margin-bottom: 24px;">Your account was created by an administrator. Please set a secure password.</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
 
 def get_layout(active):
+    if not supabase:
+        return {"header": "", "sidebar": "", "announcement": "", "u": session.get('u', ''), "live": LIVE_JS, "css": CSS}
+
     u = session.get('u', '')
     
     # Get user info from Supabase
-    response = supabase.table("users").select("rbx").eq("username", u).execute()
-    rbx = None
-    if len(response.data) > 0:
-        rbx = response.data[0].get('rbx')
+    try:
+        response = supabase.table("users").select("rbx").eq("username", u).execute()
+        rbx = None
+        if len(response.data) > 0:
+            rbx = response.data[0].get('rbx')
+    except:
+        rbx = None
     
     pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     is_user_admin = is_admin(u)
@@ -683,10 +748,13 @@ def get_layout(active):
     pending_count = count_pending_applications()
     
     # Get announcement from Supabase
-    response = supabase.table("config").select("value").eq("key", "ann").execute()
-    ann = "All systems operational"
-    if len(response.data) > 0:
-        ann = response.data[0].get('value', ann)
+    try:
+        response = supabase.table("config").select("value").eq("key", "ann").execute()
+        ann = "All systems operational"
+        if len(response.data) > 0:
+            ann = response.data[0].get('value', ann)
+    except:
+        ann = "All systems operational"
     
     header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), ("/chat", "Chat", "fa-comments"), ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
@@ -712,35 +780,53 @@ def home():
 def games():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Games")
+
+    if not supabase:
+        return "Database unavailable", 500
     
     # Fetch games from Supabase
-    response = supabase.table("games").select("*").execute()
-    games_list = []
-    for idx, game in enumerate(response.data):
-        games_list.append({
-            'id': idx, 
-            'title': game.get('title'), 
-            'creator': game.get('creator'), 
-            'thumb': game.get('thumb', DEFAULT_GAME_THUMB), 
-            'creator_display': get_display_name(game.get('creator'))
-        })
-    
+    try:
+        response = supabase.table("games").select("*").execute()
+        games_list = []
+        for idx, game in enumerate(response.data):
+            games_list.append({
+                'id': idx, 
+                'title': game.get('title'), 
+                'creator': game.get('creator'), 
+                'thumb': game.get('thumb', DEFAULT_GAME_THUMB), 
+                'creator_display': get_display_name(game.get('creator'))
+            })
+    except Exception as e:
+        print(f"Error fetching games: {e}")
+        games_list = []
+
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_admin(u) %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""", **c, games=games_list, DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB, is_admin=is_admin, get_display_name=get_display_name)
 
 @app.route('/delete_game/<int:gid>')
 def delete_game(gid):
     if 'u' not in session: return redirect(url_for('login'))
+
+    if not supabase:
+        return "Database unavailable", 500
     
     # Fetch games from Supabase
-    response = supabase.table("games").select("*").execute()
-    games_data = response.data
+    try:
+        response = supabase.table("games").select("*").execute()
+        games_data = response.data
+    except Exception as e:
+        print(f"Error fetching games for deletion: {e}")
+        return "Error fetching games", 500
     
     if gid >= len(games_data): return "Game not found", 404
     game = games_data[gid]
     if game['creator'] != session['u'] and not is_admin(session['u']): return redirect(url_for('games'))
     
     # Delete the game from Supabase
-    supabase.table("games").delete().eq("id", game['id']).execute()
+    try:
+        supabase.table("games").delete().eq("id", game['id']).execute()
+    except Exception as e:
+        print(f"Error deleting game {game['id']}: {e}")
+        return "Error deleting game", 500
     
     return redirect(url_for('games'))
 
@@ -748,10 +834,17 @@ def delete_game(gid):
 def profile(name):
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Users")
+
+    if not supabase:
+        return "Database unavailable", 500
     
     # Fetch user from Supabase
-    response = supabase.table("users").select("*").eq("username", name).execute()
-    if len(response.data) == 0: return "User not found", 404
+    try:
+        response = supabase.table("users").select("*").eq("username", name).execute()
+        if len(response.data) == 0: return "User not found", 404
+    except Exception as e:
+        print(f"Error fetching user {name}: {e}")
+        return "User not found", 404
     
     target = response.data[0]
     rbx = target.get('rbx')
@@ -765,38 +858,56 @@ def profile(name):
 def users():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Users")
+
+    if not supabase:
+        return "Database unavailable", 500
     
     # Fetch users from Supabase
-    response = supabase.table("users").select("*").execute()
-    user_list = []
-    for user_data in response.data:
-        name = user_data['username']
-        banned, _ = is_banned(name)
-        rbx = user_data.get('rbx')
-        pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-        user_list.append({
-            'name': name, 
-            'display_name': get_display_name(name), 
-            'pfp': pfp, 
-            'banned': banned, 
-            'is_admin': is_admin(name)
-        })
+    try:
+        response = supabase.table("users").select("*").execute()
+        user_list = []
+        for user_data in response.data:
+            name = user_data['username']
+            banned, _ = is_banned(name)
+            rbx = user_data.get('rbx')
+            pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
+            user_list.append({
+                'name': name, 
+                'display_name': get_display_name(name), 
+                'pfp': pfp, 
+                'banned': banned, 
+                'is_admin': is_admin(name)
+            })
+    except Exception as e:
+        print(f"Error fetching users: {e}")
+        user_list = []
     
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-users"></i> Community</h2><div class="grid">{% for usr in user_list %}<div class="card game-card" onclick="location.href='/profile/{{usr.name}}'"><img src="{{usr.pfp}}" class="media-preview" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div class="media-title">{{usr.display_name}}{% if usr.is_admin %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="media-creator"><i class="fas fa-at"></i> @{{usr.name}}</div>{% if usr.banned %}<div style="color: #f87171; font-weight: 500;">Suspended</div>{% endif %}</div>{% endfor %}</div></div></div><script>{{ live|safe }}</script></body></html>""", **c, user_list=user_list, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC)
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
     if 'u' not in session: return redirect(url_for('login'))
+
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         rbx = request.form.get('rbx_user').strip()
         if rbx:
             # Update user's Roblox username in Supabase
-            supabase.table("users").update({"rbx": rbx}).eq("username", session['u']).execute()
+            try:
+                supabase.table("users").update({"rbx": rbx}).eq("username", session['u']).execute()
+            except Exception as e:
+                print(f"Error updating Roblox username for {session['u']}: {e}")
+                return "Error updating profile", 500
             return redirect(url_for('home'))
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         u, p = request.form.get('u', '').strip(), request.form.get('p', '').strip()
         
@@ -805,13 +916,19 @@ def login():
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Suspended</h1><p><strong>Reason:</strong> {{ reason }}</p><a href="/" class="btn btn-primary" style="text-decoration: none;">Return</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS, reason=ban_info['reason'])
         
         # Fetch user from Supabase
-        response = supabase.table("users").select("*").eq("username", u).execute()
+        try:
+            response = supabase.table("users").select("*").eq("username", u).execute()
+        except Exception as e:
+            print(f"Database error during login for user {u}: {e}")
+            # Return generic error to avoid revealing database issues
+            return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
+
         if len(response.data) > 0:
             user_data = response.data[0]
-            stored_password = user_data['p']
+            stored_password = user_data['p']  # This is now plain text
             
-            # Check if password matches
-            if stored_password == hash_password(p):
+            # Check if password matches (plain text comparison)
+            if stored_password == p:
                 session.permanent = True
                 session['u'] = u
                 
@@ -829,6 +946,9 @@ def login():
 
 @app.route('/apply', methods=['GET', 'POST'])
 def apply():
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '').strip()
@@ -840,12 +960,22 @@ def apply():
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Application Error</h2><p style="color:#f87171; margin-bottom: 20px;">All fields are required. Please fill out all information.</p><a href="/apply" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
         
         # Check if username already exists
-        response = supabase.table("users").select("username").eq("username", username).execute()
+        try:
+            response = supabase.table("users").select("username").eq("username", username).execute()
+        except Exception as e:
+            print(f"Database error checking existing user {username}: {e}")
+            return "Error processing application", 500
+
         if len(response.data) > 0:
             return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Username Taken</h2><p style="color:#f87171; margin-bottom: 20px;">This username is already taken. Please choose another one.</p><a href="/apply" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
         
         # Check if application already exists for this username
-        response = supabase.table("applications").select("*").eq("username", username).execute()
+        try:
+            response = supabase.table("applications").select("*").eq("username", username).execute()
+        except Exception as e:
+            print(f"Database error checking existing application for {username}: {e}")
+            return "Error processing application", 500
+
         if len(response.data) > 0:
             app_data = response.data[0]
             status = app_data.get('status', 'pending')
@@ -857,16 +987,20 @@ def apply():
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
         
         # Insert application into Supabase
-        supabase.table("applications").insert({
-            'id': app_id,
-            'username': username,
-            'password_hash': hash_password(password),
-            'about': about,
-            'interests': interests,
-            'timestamp': time.time(),
-            'status': 'pending'
-        }).execute()
-        
+        try:
+            supabase.table("applications").insert({
+                'id': app_id,
+                'username': username,
+                'password_hash': hash_password(password), # Store hashed version for applications
+                'about': about,
+                'interests': interests,
+                'timestamp': time.time(),
+                'status': 'pending'
+            }).execute()
+        except Exception as e:
+            print(f"Database error inserting application for {username}: {e}")
+            return "Error processing application", 500
+
         # Store the application ID in the session so the user can retrieve it later
         session['last_applied_id'] = app_id
         
@@ -876,11 +1010,18 @@ def apply():
 
 @app.route('/application_status', methods=['GET', 'POST'])
 def application_status():
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         app_id = request.form.get('app_id', '').strip()
         
-        response = supabase.table("applications").select("*").eq("id", app_id).execute()
-        
+        try:
+            response = supabase.table("applications").select("*").eq("id", app_id).execute()
+        except Exception as e:
+            print(f"Database error fetching application {app_id}: {e}")
+            return "Error checking application status", 500
+
         if len(response.data) > 0:
             app_data = response.data[0]
             status = app_data.get('status', 'pending')
@@ -900,8 +1041,13 @@ def application_status():
     last_app_id = session.get('last_applied_id', None)
     
     if last_app_id:
-        response = supabase.table("applications").select("*").eq("id", last_app_id).execute()
-        if len(response.data) > 0:
+        try:
+            response = supabase.table("applications").select("*").eq("id", last_app_id).execute()
+        except Exception as e:
+            print(f"Database error fetching last application {last_app_id}: {e}")
+            response = None
+
+        if response and len(response.data) > 0:
             app_data = response.data[0]
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
@@ -921,11 +1067,19 @@ def application_status():
 def create_edit(gid=None):
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Create")
-    
+
+    if not supabase:
+        return "Database unavailable", 500
+
     g = None
     if gid is not None:
-        response = supabase.table("games").select("*").execute()
-        games_data = response.data
+        try:
+            response = supabase.table("games").select("*").execute()
+            games_data = response.data
+        except Exception as e:
+            print(f"Error fetching games for edit: {e}")
+            return "Error loading game", 500
+
         if gid < len(games_data):
             g = games_data[gid].copy()
             g['id'] = gid
@@ -944,10 +1098,18 @@ def create_edit(gid=None):
         
         if gid is not None and g:
             # Update existing game
-            supabase.table("games").update(new_g).eq("id", g['id']).execute()
+            try:
+                supabase.table("games").update(new_g).eq("id", g['id']).execute()
+            except Exception as e:
+                print(f"Error updating game {g['id']}: {e}")
+                return "Error saving game", 500
         else:
             # Insert new game
-            supabase.table("games").insert(new_g).execute()
+            try:
+                supabase.table("games").insert(new_g).execute()
+            except Exception as e:
+                print(f"Error inserting new game: {e}")
+                return "Error saving game", 500
         
         return redirect(url_for('games'))
     
@@ -957,24 +1119,36 @@ def create_edit(gid=None):
 def admin():
     if not is_admin(session.get('u')): return redirect(url_for('home'))
     c = get_layout("Admin")
-    
+
+    if not supabase:
+        return "Database unavailable", 500
+
     if request.method == 'POST':
         action = request.form.get('action')
         if action == 'create_user':
             username = request.form.get('new_username', '').strip()
             # Check if user already exists
-            response = supabase.table("users").select("username").eq("username", username).execute()
+            try:
+                response = supabase.table("users").select("username").eq("username", username).execute()
+            except Exception as e:
+                print(f"Database error checking user existence during creation: {e}")
+                return "Error creating user", 500
+
             if username and len(response.data) == 0:
                 random_password = generate_random_password(8)
-                # Insert new user
-                supabase.table("users").insert({
-                    "username": username,
-                    "p": hash_password(random_password),
-                    "rbx": None,
-                    "must_reset_password": True,
-                    "display_name": username,
-                    "avatar_file": None
-                }).execute()
+                # Insert new user (store plain text password)
+                try:
+                    supabase.table("users").insert({
+                        "username": username,
+                        "p": random_password,  # Store plain text
+                        "rbx": None,
+                        "must_reset_password": True,  # Force reset on first login
+                        "display_name": username,
+                        "avatar_file": None
+                    }).execute()
+                except Exception as e:
+                    print(f"Database error inserting new user {username}: {e}")
+                    return "Error creating user", 500
                 
                 session['last_created_password'] = random_password
                 session['last_created_user'] = username
@@ -984,22 +1158,39 @@ def admin():
             new_display_name = request.form.get('new_display_name', '').strip()
             if username and new_display_name:
                 # Update display name
-                supabase.table("users").update({"display_name": new_display_name}).eq("username", username).execute()
+                try:
+                    supabase.table("users").update({"display_name": new_display_name}).eq("username", username).execute()
+                except Exception as e:
+                    print(f"Database error updating display name for {username}: {e}")
+                    return "Error updating display name", 500
                 session['display_name_updated'] = username
             return redirect(url_for('admin'))
         elif action == 'add_admin':
             username = request.form.get('admin_username', '').strip()
             # Check if user exists
-            response = supabase.table("users").select("username").eq("username", username).execute()
+            try:
+                response = supabase.table("users").select("username").eq("username", username).execute()
+            except Exception as e:
+                print(f"Database error checking user existence during admin add: {e}")
+                return "Error adding admin", 500
+
             if username and len(response.data) > 0:
                 # Add to admins table
-                supabase.table("admins").insert({"username": username}).execute()
+                try:
+                    supabase.table("admins").insert({"username": username}).execute()
+                except Exception as e:
+                    print(f"Database error adding admin {username}: {e}")
+                    return "Error adding admin", 500
                 session['admin_added'] = username
             return redirect(url_for('admin'))
         elif action == 'remove_admin':
             username = request.form.get('remove_admin_username', '').strip()
             # Remove from admins table
-            supabase.table("admins").delete().eq("username", username).execute()
+            try:
+                supabase.table("admins").delete().eq("username", username).execute()
+            except Exception as e:
+                print(f"Database error removing admin {username}: {e}")
+                return "Error removing admin", 500
             session['admin_removed'] = username
             return redirect(url_for('admin'))
         elif action == 'ban':
@@ -1020,59 +1211,88 @@ def admin():
                     expires = time.time() + (duration_value * 604800)
                 
                 # Insert ban record
-                supabase.table("bans").insert({
-                    'username': username,
-                    'reason': reason,
-                    'permanent': permanent,
-                    'expires': expires,
-                    'issued_by': session.get('u'),
-                    'issued_at': time.time()
-                }).execute()
+                try:
+                    supabase.table("bans").insert({
+                        'username': username,
+                        'reason': reason,
+                        'permanent': permanent,
+                        'expires': expires,
+                        'issued_by': session.get('u'),
+                        'issued_at': time.time()
+                    }).execute()
+                except Exception as e:
+                    print(f"Database error banning user {username}: {e}")
+                    return "Error banning user", 500
             return redirect(url_for('admin'))
         elif action == 'unban':
             username = request.form.get('unban_user')
             # Delete ban record
-            supabase.table("bans").delete().eq("username", username).execute()
+            try:
+                supabase.table("bans").delete().eq("username", username).execute()
+            except Exception as e:
+                print(f"Database error unbanning user {username}: {e}")
+                return "Error unbanning user", 500
             return redirect(url_for('admin'))
         elif action == 'accept_application':
             app_id = request.form.get('app_id')
-            response = supabase.table("applications").select("*").eq("id", app_id).execute()
+            try:
+                response = supabase.table("applications").select("*").eq("id", app_id).execute()
+            except Exception as e:
+                print(f"Database error fetching application {app_id} for acceptance: {e}")
+                return "Error processing application", 500
+
             if len(response.data) > 0:
                 app_data = response.data[0]
                 username = app_data['username']
                 
-                # Create user account
-                supabase.table("users").insert({
-                    "username": username,
-                    "p": app_data['password_hash'],
-                    "rbx": None,
-                    "must_reset_password": False,
-                    "display_name": username,
-                    "avatar_file": None
-                }).execute()
+                # Create user account (store plain text password from application)
+                try:
+                    supabase.table("users").insert({
+                        "username": username,
+                        "p": app_data['password_hash'], # Use the hashed version from application for initial password
+                        "rbx": None,
+                        "must_reset_password": True, # Force reset on first login
+                        "display_name": username,
+                        "avatar_file": None
+                    }).execute()
+                except Exception as e:
+                    print(f"Database error creating user {username} from application: {e}")
+                    return "Error creating user from application", 500
                 
                 # Update application status
-                supabase.table("applications").update({
-                    'status': 'accepted',
-                    'processed_by': session.get('u'),
-                    'processed_at': time.time()
-                }).eq("id", app_id).execute()
+                try:
+                    supabase.table("applications").update({
+                        'status': 'accepted',
+                        'processed_by': session.get('u'),
+                        'processed_at': time.time()
+                    }).eq("id", app_id).execute()
+                except Exception as e:
+                    print(f"Database error updating application {app_id} status: {e}")
+                    # User was created, but status not updated. Log or handle accordingly.
             return redirect(url_for('admin'))
         elif action == 'deny_application':
             app_id = request.form.get('app_id')
             # Update application status
-            supabase.table("applications").update({
-                'status': 'denied',
-                'processed_by': session.get('u'),
-                'processed_at': time.time()
-            }).eq("id", app_id).execute()
+            try:
+                supabase.table("applications").update({
+                    'status': 'denied',
+                    'processed_by': session.get('u'),
+                    'processed_at': time.time()
+                }).eq("id", app_id).execute()
+            except Exception as e:
+                print(f"Database error denying application {app_id}: {e}")
+                return "Error denying application", 500
             return redirect(url_for('admin'))
         elif 'a' in request.form:
             # Update announcement in config table
-            supabase.table("config").upsert({
-                "key": "ann",
-                "value": request.form.get('a', '')
-            }).execute()
+            try:
+                supabase.table("config").upsert({
+                    "key": "ann",
+                    "value": request.form.get('a', '')
+                }).execute()
+            except Exception as e:
+                print(f"Database error updating announcement: {e}")
+                return "Error updating announcement", 500
             return redirect(url_for('admin'))
     
     last_password = session.pop('last_created_password', None)
@@ -1082,65 +1302,93 @@ def admin():
     display_name_updated = session.pop('display_name_updated', None)
     
     # Get users list
-    response = supabase.table("users").select("*").execute()
-    users_list = []
-    for user_data in response.data:
-        username = user_data['username']
-        banned, _ = is_banned(username)
-        
-        # Check if user is admin
-        admin_response = supabase.table("admins").select("username").eq("username", username).execute()
-        is_admin_user = len(admin_response.data) > 0
-        
-        users_list.append({
-            'name': username, 
-            'display_name': user_data.get('display_name', username), 
-            'banned': banned, 
-            'must_reset': user_data.get('must_reset_password', False), 
-            'is_admin': is_admin_user
-        })
+    try:
+        response = supabase.table("users").select("*").execute()
+        users_list = []
+        for user_data in response.data:
+            username = user_data['username']
+            banned, _ = is_banned(username)
+            
+            # Check if user is admin
+            admin_response = supabase.table("admins").select("username").eq("username", username).execute()
+            is_admin_user = len(admin_response.data) > 0
+            
+            users_list.append({
+                'name': username, 
+                'display_name': user_data.get('display_name', username), 
+                'banned': banned, 
+                'must_reset': user_data.get('must_reset_password', False), 
+                'is_admin': is_admin_user
+            })
+    except Exception as e:
+        print(f"Error fetching users list for admin panel: {e}")
+        users_list = []
     
     # Get current admins
-    response = supabase.table("admins").select("username").execute()
-    current_admins = [admin['username'] for admin in response.data]
+    try:
+        response = supabase.table("admins").select("username").execute()
+        current_admins = [admin['username'] for admin in response.data]
+    except Exception as e:
+        print(f"Error fetching admins list: {e}")
+        current_admins = []
     
     # Get applications
-    response = supabase.table("applications").select("*").execute()
-    pending_apps = []
-    processed_apps = []
-    for app_data in response.data:
-        app_entry = {
-            'app_id': app_data['id'],
-            'username': app_data['username'],
-            'about': app_data['about'],
-            'interests': app_data['interests'],
-            'status': app_data.get('status', 'pending'),
-            'timestamp': datetime.fromtimestamp(app_data['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
-        }
-        if app_data.get('status') in ['accepted', 'denied']:
-            processed_apps.append(app_entry)
-        else:
-            pending_apps.append(app_entry)
+    try:
+        response = supabase.table("applications").select("*").execute()
+        pending_apps = []
+        processed_apps = []
+        for app_data in response.data:
+            app_entry = {
+                'app_id': app_data['id'],
+                'username': app_data['username'],
+                'about': app_data['about'],
+                'interests': app_data['interests'],
+                'status': app_data.get('status', 'pending'),
+                'timestamp': datetime.fromtimestamp(app_data['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
+            }
+            if app_data.get('status') in ['accepted', 'denied']:
+                processed_apps.append(app_entry)
+            else:
+                pending_apps.append(app_entry)
+    except Exception as e:
+        print(f"Error fetching applications: {e}")
+        pending_apps = []
+        processed_apps = []
     
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2><div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-success">Create Account</button></form></div>{% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background: #1a1a24; padding: 4px 8px; border-radius: 8px;">{{ last_password }}</code></p><p style="color: #fbbf24; margin-top: 8px;">⚠️ User must reset password on first login.</p></div>{% endif %}{% if display_name_updated %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}{% if admin_added %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}{% if admin_removed %}<div class="card" style="border: 1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div><div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display: flex; gap: 20px; flex-wrap: wrap;"><form method="post" style="flex: 1;"><input type="hidden" name="action" value="add_admin"><div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form><form method="post" style="flex: 1;"><input type="hidden" name="action" value="remove_admin"><div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width: 100%;"></div><button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top: 16px;"><strong>Current Admins:</strong><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">{% for admin in current_admins %}<span style="background: rgba(124, 184, 255, 0.15); padding: 4px 12px; border-radius: 20px;"><i class="fas fa-crown" style="color: #7cb8ff;"></i> {{ admin }}</span>{% endfor %}</div></div>{% endif %}</div><div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{db.ann}}" placeholder="Announcement text" style="width: 100%;"></div><button type="submit" class="btn btn-primary">Update Announcement</button></form></div><div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width: 100%;"></div><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban User</button></div></form></div><div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-primary">Unban User</button></form></div><div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="margin: 0; color: #fbbf24;">{{ app.username }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div><div class="application-actions"><form method="post" style="display: inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display: inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No pending applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background: rgba(50, 30, 40, 0.6);"><div class="application-header"><h4 style="margin: 0; color: #{{ '4ade80' if app.status == 'accepted' else 'f87171' }};">{{ app.username }} - {{ app.status|title }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No processed applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color: #fbbf24;">Reset Required</span>{% else %}<span style="color: #3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c, users_list=users_list, last_password=last_password, last_user=last_user, admin_added=admin_added, admin_removed=admin_removed, display_name_updated=display_name_updated, current_admins=current_admins, pending_apps=pending_apps, processed_apps=processed_apps)
 
 @app.route('/play/<int:gid>')
 def play(gid):
+    if not supabase:
+        return "Database unavailable", 500
+
     # Fetch games from Supabase
-    response = supabase.table("games").select("*").execute()
-    games_data = response.data
-    
+    try:
+        response = supabase.table("games").select("*").execute()
+        games_data = response.data
+    except Exception as e:
+        print(f"Error fetching games for play: {e}")
+        return "Error loading game", 500
+
     if gid >= len(games_data): return "Game not found", 404
     game = games_data[gid]
     
     # Increment plays
-    supabase.table("games").update({"plays": game.get('plays', 0) + 1}).eq("id", game['id']).execute()
-    
+    try:
+        supabase.table("games").update({"plays": game.get('plays', 0) + 1}).eq("id", game['id']).execute()
+    except Exception as e:
+        print(f"Error updating plays for game {game['id']}: {e}")
+        # Continue anyway, don't break the play experience
+
     # Update game variable to the latest version
-    response = supabase.table("games").select("*").eq("id", game['id']).execute()
-    game = response.data[0]
-    
+    try:
+        response = supabase.table("games").select("*").eq("id", game['id']).execute()
+        game = response.data[0]
+    except Exception as e:
+        print(f"Error refetching game {game['id']} after updating plays: {e}")
+        # Use the game object we already have
+
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);animation:slideInUp 0.5s ease;}.game-title{font-size:16px;font-weight:600;color:#ffffff;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;font-weight:500;transition:all 0.3s ease;text-decoration:none;}.back-btn:hover{background:rgba(255,255,255,0.15);transform:scale(1.05);text-decoration:none;}@keyframes slideInUp{from{opacity:0;transform:translateY(-30px);}to{opacity:1;transform:translateY(0);}}#game-frame{width:100%;height:100vh;border:none;background:#0f0f13;}</style></head><body><div class="game-bar"><span class="game-title"><i class="fas fa-gamepad" style="margin-right:8px;"></i>{{ game.title }}</span><button class="back-btn" onclick="location.href='/games'"><i class="fas fa-arrow-left"></i> Exit Game</button></div><iframe id="game-frame" srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="margin-top:55px;height:calc(100vh - 55px);"></iframe><script>{{ live|safe }}</script></body></html>""", game=game)
 
 @app.route('/chat')
@@ -1152,19 +1400,26 @@ def chat():
 @app.route('/api/messages')
 def api_messages():
     if 'u' not in session: return jsonify({'error': 'Not logged in'}), 401
+    if not supabase:
+        return jsonify({'error': 'Database unavailable'}), 500
+
     since_timestamp = request.args.get('since', type=str)
     
     # Get messages from Supabase
-    if since_timestamp:
-        try:
-            since_time = datetime.strptime(since_timestamp, "%Y-%m-%d %H:%M:%S")
-            since_timestamp_float = since_time.timestamp()
-            response = supabase.table("messages").select("*").gt("timestamp", since_timestamp_float).execute()
-        except ValueError:
+    try:
+        if since_timestamp:
+            try:
+                since_time = datetime.strptime(since_timestamp, "%Y-%m-%d %H:%M:%S")
+                since_timestamp_float = since_time.timestamp()
+                response = supabase.table("messages").select("*").gt("timestamp", since_timestamp_float).execute()
+            except ValueError:
+                response = supabase.table("messages").select("*").execute()
+        else:
             response = supabase.table("messages").select("*").execute()
-    else:
-        response = supabase.table("messages").select("*").execute()
-    
+    except Exception as e:
+        print(f"Error fetching messages: {e}")
+        return jsonify({'new_messages': [], 'last_timestamp': since_timestamp}), 200
+
     all_messages = response.data
     new_messages = []
     for msg in all_messages:
@@ -1188,6 +1443,9 @@ def api_messages():
 @app.route('/send_message', methods=['POST'])
 def send_message():
     if 'u' not in session: return redirect(url_for('chat'))
+    if not supabase:
+        return "Database unavailable", 500
+
     message_text = request.form.get('message', '').strip()
     if not message_text: return redirect(url_for('chat'))
     try:
@@ -1219,35 +1477,39 @@ def logout():
     return redirect(url_for('login'))
 
 if __name__ == '__main__':
-    # Initialize default admin if not exists
-    response = supabase.table("users").select("username").eq("username", "Mega").execute()
-    if len(response.data) == 0:
-        # Create default admin user
-        supabase.table("users").insert({
-            "username": "Mega",
-            "p": hash_password("defaultpass"),
-            "rbx": "Megamonster8312",
-            "must_reset_password": True,
-            "display_name": "Mega",
-            "avatar_file": None
-        }).execute()
-        print("📝 Created default user 'Mega'")
-    
-    # Add Mega to admins if not already there
-    response = supabase.table("admins").select("username").eq("username", "Mega").execute()
-    if len(response.data) == 0:
-        supabase.table("admins").insert({"username": "Mega"}).execute()
-        print("📌 Added Mega as default admin")
-    
-    # Initialize announcement if not exists
-    response = supabase.table("config").select("key").eq("key", "ann").execute()
-    if len(response.data) == 0:
-        supabase.table("config").insert({
-            "key": "ann",
-            "value": "Welcome to the site!"
-        }).execute()
-        print("📝 Initialized announcement")
-    
+    if supabase:
+        # Initialize default admin if not exists
+        try:
+            response = supabase.table("users").select("username").eq("username", "Mega").execute()
+            if len(response.data) == 0:
+                # Create default admin user (store plain text password)
+                supabase.table("users").insert({
+                    "username": "Mega",
+                    "p": "defaultpass", # Plain text
+                    "rbx": "Megamonster8312",
+                    "must_reset_password": True,
+                    "display_name": "Mega",
+                    "avatar_file": None
+                }).execute()
+                print("📝 Created default user 'Mega'")
+            
+            # Add Mega to admins if not already there
+            response = supabase.table("admins").select("username").eq("username", "Mega").execute()
+            if len(response.data) == 0:
+                supabase.table("admins").insert({"username": "Mega"}).execute()
+                print("📌 Added Mega as default admin")
+            
+            # Initialize announcement if not exists
+            response = supabase.table("config").select("key").eq("key", "ann").execute()
+            if len(response.data) == 0:
+                supabase.table("config").insert({
+                    "key": "ann",
+                    "value": "Welcome to the site!"
+                }).execute()
+                print("📝 Initialized announcement")
+        except Exception as e:
+            print(f"Error during initialization: {e}")
+
     import sys
     debug_mode = '--debug' in sys.argv
     port = int(os.environ.get("PORT", 3000))
