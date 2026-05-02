@@ -2,4 +2,4 @@ Flask
 requests
 Werkzeug
 gunicorn
-
+supabase
