@@ -13,10 +13,6 @@ import mimetypes
 from supabase import create_client, Client
 
 ### --- CONFIGURATION ---
-USER_HOME = "jacobjones"
-BASE = f"/home/{USER_HOME}" if os.path.exists(f"/home/{USER_HOME}") else os.path.dirname(os.path.abspath(__file__))
-
-# Initialize Supabase client
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
@@ -811,34 +807,24 @@ def login():
         # Fetch user from Supabase
         response = supabase.table("users").select("*").eq("username", u).execute()
         if len(response.data) > 0:
-            stored_password = response.data[0]['p']
-            if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
-                if stored_password == hash_password(p):
-                    session.permanent = True
-                    session['u'] = u
-                    
-                    # Check if password needs reset
-                    must_reset = response.data[0].get('must_reset_password', False)
-                    if must_reset: 
-                        return redirect(url_for('reset_password'))
-                    
-                    return redirect(url_for('home'))
-            else:
-                if stored_password == p:
-                    # Update password to hashed format
-                    supabase.table("users").update({"p": hash_password(p)}).eq("username", u).execute()
-                    session.permanent = True
-                    session['u'] = u
-                    
-                    # Check if password needs reset
-                    must_reset = response.data[0].get('must_reset_password', False)
-                    if must_reset: 
-                        return redirect(url_for('reset_password'))
-                    
-                    return redirect(url_for('home'))
-        else:
-            # Show invalid credentials message
-            return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
+            user_data = response.data[0]
+            stored_password = user_data['p']
+            
+            # Check if password matches
+            if stored_password == hash_password(p):
+                session.permanent = True
+                session['u'] = u
+                
+                # Check if password needs reset
+                must_reset = user_data.get('must_reset_password', False)
+                if must_reset: 
+                    return redirect(url_for('reset_password'))
+                
+                return redirect(url_for('home'))
+        
+        # Show invalid credentials message
+        return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
+    
     return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-gem" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Welcome</h2><p style="color:#9a9aae; margin-bottom: 32px;">Sign in to your account</p><form method="post"><div class="form-group"><input name="u" placeholder="Username" required></div><div class="form-group"><input type="password" name="p" placeholder="Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button></form><p style="margin-top: 20px;"><a href="/apply" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(124, 184, 255, 0.15); border-radius: 40px; border: 1px solid rgba(124, 184, 255, 0.3);">Apply for Account</a><br><a href="/application_status" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(45, 212, 191, 0.15); border-radius: 40px; border: 1px solid rgba(45, 212, 191, 0.3);">Check Application Status</a></p></div><script>{{ live|safe }}</script></body></html>""", css=CSS)
 
 @app.route('/apply', methods=['GET', 'POST'])
@@ -865,7 +851,7 @@ def apply():
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             
-            return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS, status=status, status_color=status_color, app_id=app_data.get('id'))
+            return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""", css=CSS, status=status, status_color=status_color, app_id=app_data.get('id'), username=app_data.get('username', 'Unknown'), timestamp=datetime.fromtimestamp(app_data.get('timestamp', time.time())).strftime('%Y-%m-%d %H:%M:%S'))
         
         # Generate unique application ID
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
@@ -1184,7 +1170,7 @@ def api_messages():
     for msg in all_messages:
         msg_time = datetime.fromtimestamp(msg['timestamp'])
         formatted_msg = {
-            'user': msg['user'],
+            'user': msg['username'],  # Note: changed from 'user' to 'username' in DB, but we want 'user' for template
             'text': msg['text'],
             'timestamp': msg_time.strftime("%Y-%m-%d %H:%M:%S")
         }
@@ -1207,8 +1193,8 @@ def send_message():
     try:
         timestamp = time.time()
         message = {
-            "user": session['u'], 
-            "text": message_text, 
+            "username": session['u'],  # Note: changed from 'user' to 'username'
+            "text": message_text,
             "timestamp": timestamp
         }
         
