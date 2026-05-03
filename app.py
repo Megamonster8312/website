@@ -75,6 +75,17 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 #   user            text
 #   text            text
 #   timestamp       text
+#
+# Table: pastes
+#   id              text  PRIMARY KEY
+#   creator         text  (username)
+#   title           text
+#   content         text
+#   created_at      float8
+#   expires_at      float8  (0 = no expiry)
+#   privacy         text  ('public', 'unlisted', 'private')
+#   password        text  (nullable, hashed)
+#   views           bigint  DEFAULT 0
 # ---------------------------------------------------------------------------
 
 
@@ -115,6 +126,69 @@ def get_roblox_avatar_url(username):
         return thumb_data['data'][0]['imageUrl']
     except Exception:
         return DEFAULT_PROFILE_PIC
+
+
+# --- Paste Helper Functions ---
+def create_paste(creator, title, content, privacy, expires_at=0, password=None):
+    """Create a new paste with a random ID."""
+    paste_id = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8))
+    if password:
+        password = hash_password(password)
+    supabase.table("pastes").insert({
+        "id": paste_id,
+        "creator": creator,
+        "title": title,
+        "content": content,
+        "created_at": time.time(),
+        "expires_at": expires_at,
+        "privacy": privacy,
+        "password": password,
+        "views": 0,
+    }).execute()
+    return paste_id
+
+def get_paste(paste_id):
+    """Get a paste by ID."""
+    res = supabase.table("pastes").select("*").eq("id", paste_id).execute()
+    if not res.data:
+        return None
+    paste = res.data[0]
+    # Check if expired
+    if paste.get('expires_at', 0) > 0 and time.time() > paste['expires_at']:
+        supabase.table("pastes").delete().eq("id", paste_id).execute()
+        return None
+    return paste
+
+def update_paste(paste_id, title, content, privacy, expires_at=0, password=None):
+    """Update an existing paste."""
+    update_data = {
+        "title": title,
+        "content": content,
+        "expires_at": expires_at,
+        "privacy": privacy,
+    }
+    if password is not None:  # Only update password if provided
+        update_data["password"] = hash_password(password) if password else None
+    supabase.table("pastes").update(update_data).eq("id", paste_id).execute()
+
+def delete_paste(paste_id):
+    """Delete a paste by ID."""
+    supabase.table("pastes").delete().eq("id", paste_id).execute()
+
+def get_user_pastes(username):
+    """Get all pastes for a user (including private ones)."""
+    res = supabase.table("pastes").select("*").eq("creator", username).order("created_at", desc=True).execute()
+    return res.data or []
+
+def get_public_pastes():
+    """Get all public pastes."""
+    res = supabase.table("pastes").select("*").eq("privacy", "public").order("created_at", desc=True).execute()
+    return res.data or []
+
+def get_recent_pastes(limit=20):
+    """Get recent public and unlisted pastes."""
+    res = supabase.table("pastes").select("*").in_("privacy", ["public", "unlisted"]).order("created_at", desc=True).limit(limit).execute()
+    return res.data or []
 
 
 # --- Supabase helpers ---
@@ -794,7 +868,12 @@ def get_layout(active):
     ann = get_setting("ann", "Welcome to the site!")
 
     header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
-    tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), ("/chat", "Chat", "fa-comments"), ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
+    
+    # Updated tabs to include Pastebin
+    tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), 
+            ("/pastebin", "Pastebin", "fa-paste"), ("/chat", "Chat", "fa-comments"), 
+            ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
+    
     if is_user_admin:
         tabs.insert(2, ("/admin", "Admin", "fa-crown"))
     sidebar_items = []
@@ -1005,8 +1084,11 @@ def apply():
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS, status=status, status_color=status_color, app_id=app_id,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Another Application</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
+                css=CSS, live=LIVE_JS,
+                status=status, status_color=status_color, app_id=app_id,
+                username=app_data.get('username', 'Unknown'),
+                timestamp=datetime.fromtimestamp(app_data.get('timestamp', time.time())).strftime('%Y-%m-%d %H:%M:%S'),
             )
 
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
@@ -1374,6 +1456,226 @@ def send_message():
         print(f"Error saving message: {e}")
     return redirect(url_for('chat'))
 
+
+# --- Pastebin Routes ---
+@app.route('/pastebin')
+def pastebin():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+    
+    # Get user's pastes
+    user_pastes = get_user_pastes(u)
+    formatted_user_pastes = []
+    for paste in user_pastes:
+        created_at = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M')
+        formatted_user_pastes.append({
+            'id': paste['id'],
+            'title': paste['title'] or 'Untitled',
+            'created_at': created_at,
+            'privacy': paste['privacy'],
+            'views': paste['views'],
+        })
+    
+    # Get recent public pastes
+    recent_pastes = get_recent_pastes()
+    formatted_recent_pastes = []
+    for paste in recent_pastes:
+        if paste['creator'] == u:  # Skip user's own pastes (already in user_pastes)
+            continue
+        created_at = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M')
+        formatted_recent_pastes.append({
+            'id': paste['id'],
+            'title': paste['title'] or 'Untitled',
+            'creator': paste['creator'],
+            'creator_display': get_display_name(paste['creator']),
+            'created_at': created_at,
+            'privacy': paste['privacy'],
+            'views': paste['views'],
+        })
+    
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-paste"></i> Pastebin</h2><a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste</a></div><div class="card"><h3><i class="fas fa-user"></i> Your Pastes</h3>{% if user_pastes %}<div class="table-container"><table><thead><tr><th>Title</th><th>ID</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>{% for paste in user_pastes %}<tr><td>{{ paste.title }}</td><td><code>{{ paste.id }}</code></td><td>{{ paste.created_at }}</td><td>{% if paste.privacy == 'public' %}<span style="color: var(--success);">Public</span>{% elif paste.privacy == 'unlisted' %}<span style="color: var(--warning);">Unlisted</span>{% else %}<span style="color: var(--accent-primary);">Private</span>{% endif %}</td><td>{{ paste.views }}</td><td><a href="/paste/{{ paste.id }}" class="manage-link"><i class="fas fa-eye"></i> View</a> | <a href="/paste/{{ paste.id }}/edit" class="manage-link"><i class="fas fa-edit"></i> Edit</a> | <a href="/paste/{{ paste.id }}/delete" class="manage-link" style="color: var(--danger);" onclick="return confirm('Delete this paste? This cannot be undone.')"><i class="fas fa-trash"></i> Delete</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p style="color: var(--text-secondary); text-align: center; padding: 20px;">You haven't created any pastes yet.</p>{% endif %}</div><div class="card"><h3><i class="fas fa-globe"></i> Recent Public Pastes</h3>{% if recent_pastes %}<div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>{% for paste in recent_pastes %}<tr><td>{{ paste.title }}</td><td><i class="fas fa-user"></i> {{ paste.creator_display }}</td><td>{{ paste.created_at }}</td><td>{{ paste.views }}</td><td><a href="/paste/{{ paste.id }}" class="manage-link"><i class="fas fa-eye"></i> View</a> | <a href="/paste/{{ paste.id }}/raw" class="manage-link" target="_blank"><i class="fas fa-code"></i> Raw</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p style="color: var(--text-secondary); text-align: center; padding: 20px;">No public pastes available.</p>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c,
+        user_pastes=formatted_user_pastes,
+        recent_pastes=formatted_recent_pastes,
+    )
+
+@app.route('/pastebin/create', methods=['GET', 'POST'])
+def create_paste_route():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    
+    if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        content = request.form.get('content', '')
+        privacy = request.form.get('privacy', 'public')
+        expires_option = request.form.get('expires', 'never')
+        password = request.form.get('password', '').strip()
+        
+        # Calculate expiration time
+        expires_at = 0
+        if expires_option != 'never':
+            now = time.time()
+            if expires_option == '10m':
+                expires_at = now + 600
+            elif expires_option == '1h':
+                expires_at = now + 3600
+            elif expires_option == '1d':
+                expires_at = now + 86400
+            elif expires_option == '1w':
+                expires_at = now + 604800
+        
+        paste_id = create_paste(
+            creator=session['u'],
+            title=title,
+            content=content,
+            privacy=privacy,
+            expires_at=expires_at,
+            password=password if privacy == 'private' else None
+        )
+        return redirect(url_for('view_paste', paste_id=paste_id))
+    
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.code-editor { font-family: monospace; width: 100%; height: 400px; padding: 16px; background: rgba(15, 23, 31, 0.8); border: 1px solid var(--border-light); border-radius: 12px; resize: vertical; }</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-plus-circle"></i> Create New Paste</h2><div class="card"><form method="post"><div class="form-group"><label>Paste Title (optional)</label><input name="title" placeholder="Enter a title for your paste"></div><div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Enter your code or text here..." required></textarea></div><div class="form-group"><label>Privacy</label><select name="privacy" class="privacy-select" onchange="togglePasswordField(this.value)"><option value="public">Public (visible to everyone)</option><option value="unlisted">Unlisted (visible with link)</option><option value="private">Private (password protected)</option></select></div><div class="form-group" id="password-field" style="display: none;"><label>Password (for private pastes)</label><input type="password" name="password" placeholder="Enter a password"></div><div class="form-group"><label>Expiration</label><select name="expires"><option value="never">Never</option><option value="10m">10 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option></select></div><div style="display: flex; gap: 12px; flex-wrap: wrap;"><button type="submit" class="btn btn-primary">Create Paste</button><a href="/pastebin" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script><script>function togglePasswordField(privacy) { document.getElementById('password-field').style.display = privacy === 'private' ? 'block' : 'none'; }</script></body></html>""",
+        **c,
+    )
+
+@app.route('/paste/<paste_id>')
+def view_paste(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+    
+    paste = get_paste(paste_id)
+    if not paste:
+        return render_template_string(
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card" style="text-align: center; max-width: 500px; margin: 0 auto;"><i class="fas fa-paste" style="font-size: 64px; color: var(--accent-primary); margin-bottom: 20px;"></i><h2>Paste Not Found</h2><p style="color: var(--text-secondary);">The paste you're looking for doesn't exist or has expired.</p><a href="/pastebin" class="btn btn-primary" style="margin-top: 20px;">Back to Pastebin</a></div></div></div><script>{{ live|safe }}</script></body></html>""",
+            **c,
+        )
+    
+    # Check privacy
+    if paste['privacy'] == 'private' and paste['creator'] != u:
+        return render_template_string(
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card" style="max-width: 450px; margin: 0 auto; text-align: center;"><i class="fas fa-lock" style="font-size: 64px; color: var(--warning); margin-bottom: 20px;"></i><h2>Private Paste</h2><p style="color: var(--text-secondary); margin-bottom: 20px;">This paste is private and can only be viewed by the creator.</p><a href="/pastebin" class="btn btn-primary">Back to Pastebin</a></div></div></div><script>{{ live|safe }}</script></body></html>""",
+            **c,
+        )
+    
+    # Increment view count
+    if paste['creator'] != u:  # Don't count creator's views
+        supabase.table("pastes").update({"views": paste['views'] + 1}).eq("id", paste_id).execute()
+        paste['views'] += 1
+    
+    # Format timestamp
+    created_at = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M:%S')
+    expires_at = 'Never'
+    if paste['expires_at'] > 0:
+        expires_at = datetime.fromtimestamp(paste['expires_at']).strftime('%Y-%m-%d %H:%M:%S')
+    
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.paste-content { font-family: monospace; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-paste"></i> {{ paste.title or 'Untitled Paste' }}</h2><div class="card"><div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;"><div><span style="color: var(--text-secondary);">Created: </span>{{ created_at }} | <span style="color: var(--text-secondary);">Expires: </span>{{ expires_at }} | <span style="color: var(--text-secondary);">Views: </span>{{ paste.views }}</div><div><span style="color: var(--text-secondary);">Privacy: </span>{% if paste.privacy == 'public' %}<span style="color: var(--success);">Public</span>{% elif paste.privacy == 'unlisted' %}<span style="color: var(--warning);">Unlisted</span>{% else %}<span style="color: var(--accent-primary);">Private</span>{% endif %}</div></div><div class="paste-content">{{ paste.content }}</div><div style="display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap;">{% if paste.creator == u %}<a href="/paste/{{ paste.id }}/edit" class="btn btn-primary"><i class="fas fa-edit"></i> Edit</a><a href="/paste/{{ paste.id }}/delete" class="btn btn-danger" onclick="return confirm('Delete this paste? This cannot be undone.')"><i class="fas fa-trash"></i> Delete</a>{% endif %}<a href="/paste/{{ paste.id }}/raw" class="btn btn-secondary" target="_blank"><i class="fas fa-code"></i> View Raw</a></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c,
+        paste=paste,
+        created_at=created_at,
+        expires_at=expires_at,
+    )
+
+@app.route('/paste/<paste_id>/edit', methods=['GET', 'POST'])
+def edit_paste(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+    
+    paste = get_paste(paste_id)
+    if not paste or paste['creator'] != u:
+        return redirect(url_for('pastebin'))
+    
+    if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        content = request.form.get('content', '')
+        privacy = request.form.get('privacy', 'public')
+        expires_option = request.form.get('expires', 'never')
+        password = request.form.get('password', '').strip()
+        
+        # Calculate expiration time
+        expires_at = 0
+        if expires_option != 'never':
+            now = time.time()
+            if expires_option == '10m':
+                expires_at = now + 600
+            elif expires_option == '1h':
+                expires_at = now + 3600
+            elif expires_option == '1d':
+                expires_at = now + 86400
+            elif expires_option == '1w':
+                expires_at = now + 604800
+        
+        update_paste(
+            paste_id=paste_id,
+            title=title,
+            content=content,
+            privacy=privacy,
+            expires_at=expires_at,
+            password=password if privacy == 'private' else None
+        )
+        return redirect(url_for('view_paste', paste_id=paste_id))
+    
+    # Determine expiration option
+    expires_option = 'never'
+    if paste['expires_at'] > 0:
+        now = time.time()
+        diff = paste['expires_at'] - now
+        if diff <= 600:
+            expires_option = '10m'
+        elif diff <= 3600:
+            expires_option = '1h'
+        elif diff <= 86400:
+            expires_option = '1d'
+        else:
+            expires_option = '1w'
+    
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.code-editor { font-family: monospace; width: 100%; height: 400px; padding: 16px; background: rgba(15, 23, 31, 0.8); border: 1px solid var(--border-light); border-radius: 12px; resize: vertical; }</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> Edit Paste</h2><div class="card"><form method="post"><div class="form-group"><label>Paste Title (optional)</label><input name="title" value="{{ paste.title }}" placeholder="Enter a title for your paste"></div><div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Enter your code or text here..." required>{{ paste.content }}</textarea></div><div class="form-group"><label>Privacy</label><select name="privacy" class="privacy-select" onchange="togglePasswordField(this.value)"><option value="public" {% if paste.privacy == 'public' %}selected{% endif %}>Public (visible to everyone)</option><option value="unlisted" {% if paste.privacy == 'unlisted' %}selected{% endif %}>Unlisted (visible with link)</option><option value="private" {% if paste.privacy == 'private' %}selected{% endif %}>Private (password protected)</option></select></div><div class="form-group" id="password-field" style="display: {% if paste.privacy == 'private' %}block{% else %}none{% endif %};"><label>Password (for private pastes)</label><input type="password" name="password" placeholder="Enter a password" value=""></div><div class="form-group"><label>Expiration</label><select name="expires"><option value="never" {% if expires_option == 'never' %}selected{% endif %}>Never</option><option value="10m" {% if expires_option == '10m' %}selected{% endif %}>10 minutes</option><option value="1h" {% if expires_option == '1h' %}selected{% endif %}>1 hour</option><option value="1d" {% if expires_option == '1d' %}selected{% endif %}>1 day</option><option value="1w" {% if expires_option == '1w' %}selected{% endif %}>1 week</option></select></div><div style="display: flex; gap: 12px; flex-wrap: wrap;"><button type="submit" class="btn btn-primary">Save Changes</button><a href="/paste/{{ paste.id }}" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script><script>function togglePasswordField(privacy) { document.getElementById('password-field').style.display = privacy === 'private' ? 'block' : 'none'; }</script></body></html>""",
+        **c,
+        paste=paste,
+        expires_option=expires_option,
+    )
+
+@app.route('/paste/<paste_id>/delete')
+def delete_paste_route(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    u = session['u']
+    
+    paste = get_paste(paste_id)
+    if paste and paste['creator'] == u:
+        delete_paste(paste_id)
+    
+    return redirect(url_for('pastebin'))
+
+@app.route('/paste/<paste_id>/raw')
+def raw_paste(paste_id):
+    if 'u' not in session:
+        return "Unauthorized", 401
+    
+    paste = get_paste(paste_id)
+    if not paste:
+        return "Paste not found", 404
+    
+    # Check privacy
+    if paste['privacy'] == 'private' and paste['creator'] != session['u']:
+        return "Unauthorized", 401
+    
+    response = app.response_class(
+        response=paste['content'],
+        status=200,
+        mimetype='text/plain'
+    )
+    return response
 
 @app.route('/logout')
 def logout():
