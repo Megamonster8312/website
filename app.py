@@ -850,7 +850,6 @@ def games():
         **c,
         games=games_list,
         DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB,
-        is_user_admin=c['is_user_admin'],
     )
 
 
