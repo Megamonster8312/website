@@ -2,7 +2,6 @@ flask
 werkzeug
 supabase
 postgrest
-bcrypt
 python-dotenv
 requests
 python-dateutil
