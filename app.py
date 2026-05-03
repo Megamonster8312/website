@@ -1285,7 +1285,6 @@ def admin():
         current_admins=current_admins,
         pending_apps=pending_apps,
         processed_apps=processed_apps,
-        ann=ann,
     )
 
 
