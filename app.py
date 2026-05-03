@@ -13,11 +13,9 @@ import mimetypes
 from supabase import create_client, Client
 
 ### --- CONFIGURATION ---
-USER_HOME = "jacobjones"
-BASE = f"/home/{USER_HOME}" if os.path.exists(f"/home/{USER_HOME}") else os.path.dirname(os.path.abspath(__file__))
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME_TO_A_RANDOM_STRING")
 
-# --- Supabase Initialisation ---
+# Supabase Initialisation
 supabase_url = os.environ.get("SUPABASE_URL")
 supabase_key = os.environ.get("SUPABASE_KEY")
 if not supabase_url or not supabase_key:
@@ -52,7 +50,6 @@ def get_roblox_avatar_url(username):
         user_data = u_res.json()
         if 'data' not in user_data or len(user_data['data']) == 0:
             return DEFAULT_PROFILE_PIC
-
         uid = user_data['data'][0]['id']
         t_res = requests.get(f"https://thumbnails.roblox.com/v1/users/avatar?userIds={uid}&size=720x720&format=Png&isCircular=false", timeout=5)
         if t_res.status_code != 200:
@@ -64,26 +61,20 @@ def get_roblox_avatar_url(username):
     except:
         return DEFAULT_PROFILE_PIC
 
-# --- Database helper functions (Supabase) ---
-
 def get_user(username):
-    """Fetch a user row by username"""
     try:
         res = supabase.table("users").select("*").eq("username", username).execute()
-        if res.data:
-            return res.data[0]
-        return None
+        return res.data[0] if res.data else None
     except Exception as e:
-        print(f"Supabase error in get_user({username}): {e}")
+        print(f"Supabase error get_user({username}): {e}")
         return None
 
 def get_all_users():
-    """Fetch all users"""
     try:
         res = supabase.table("users").select("*").execute()
         return res.data
     except Exception as e:
-        print(f"Supabase error in get_all_users: {e}")
+        print(f"Supabase error get_all_users: {e}")
         return []
 
 def is_admin(username):
@@ -104,11 +95,10 @@ def count_pending_applications():
         res = supabase.table("applications").select("*", count="exact").eq("status", "pending").execute()
         return res.count
     except Exception as e:
-        print(f"Supabase error in count_pending_applications: {e}")
+        print(f"Supabase error count_pending: {e}")
         return 0
 
 def is_banned(username):
-    """Check if a user is banned. Returns (is_banned, ban_info). If expired ban, delete it."""
     try:
         res = supabase.table("bans").select("*").eq("username", username).execute()
         if not res.data:
@@ -118,41 +108,37 @@ def is_banned(username):
             return True, ban_info
         expiry = ban_info.get("expires", 0)
         if expiry > 0 and time.time() > expiry:
-            # Delete expired ban
             supabase.table("bans").delete().eq("username", username).execute()
             return False, None
         return True, ban_info
     except Exception as e:
-        print(f"Supabase error in is_banned({username}): {e}")
+        print(f"Supabase error is_banned({username}): {e}")
         return False, None
 
 def get_announcement():
-    """Fetch the site announcement from settings table"""
     try:
         res = supabase.table("settings").select("value").eq("key", "announcement").execute()
-        if res.data:
-            return res.data[0]["value"]
-        return "All systems operational"
+        return res.data[0]["value"] if res.data else "All systems operational"
     except Exception as e:
-        print(f"Supabase error in get_announcement: {e}")
+        print(f"Supabase error get_announcement: {e}")
         return "All systems operational"
 
 def set_announcement(text):
-    """Upsert the announcement in settings table"""
     try:
         supabase.table("settings").upsert({"key": "announcement", "value": text}).execute()
     except Exception as e:
-        print(f"Supabase error in set_announcement: {e}")
+        print(f"Supabase error set_announcement: {e}")
 
 # --- CSS (Emerald UI) ---
-CSS = """ ... """   # <-- Keep your complete CSS unchanged here
-LIVE_JS = """ ... """  # <-- Keep your complete JS unchanged here
+CSS = """ ... """  # ← paste your full CSS string here
+LIVE_JS = """ ... """  # ← paste your full JS string here
 
 # --- MIDDLEWARE ---
 @app.before_request
 def security_check():
     u = session.get('u')
-    public_routes = ['login', 'api_status', 'static', 'logout', 'banned_page', 'reset_password', 'api_messages', 'apply', 'check_application', 'application_status', 'get_my_applications']
+    public_routes = ['login', 'api_status', 'static', 'logout', 'banned_page', 'reset_password',
+                     'api_messages', 'apply', 'application_status', 'link_roblox']
     if request.endpoint in public_routes:
         return None
     if u:
@@ -163,7 +149,7 @@ def security_check():
                 return redirect(url_for('banned_page'))
         user_data = get_user(u)
         if user_data and user_data.get('must_reset_password', False):
-            if request.endpoint not in ['reset_password']:
+            if request.endpoint not in ['reset_password', 'link_roblox']:
                 return redirect(url_for('reset_password'))
         if user_data and not user_data.get('rbx'):
             if request.endpoint not in ['link_roblox', 'reset_password']:
@@ -184,35 +170,32 @@ def banned_page():
     if not banned: return redirect(url_for('home'))
     expiry_date = datetime.fromtimestamp(ban_info['expires']).strftime('%Y-%m-%d %H:%M:%S') if not ban_info.get('permanent') else 'N/A'
     issued_date = datetime.fromtimestamp(ban_info.get('issued_at', time.time())).strftime('%Y-%m-%d %H:%M:%S')
-    return render_template_string("""<!DOCTYPE html><html>... (your banned page template) ...</html>""",
-                                  css=CSS, ban_info=ban_info, expiry_date=expiry_date, issued_date=issued_date)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Account Suspended</h1><p><strong>Reason:</strong> {{ ban_info.reason }}</p><p><strong>Duration:</strong> {% if ban_info.permanent %}Permanent{% else %}Until {{ expiry_date }}{% endif %}</p><p><strong>Issued by:</strong> {{ ban_info.issued_by }}</p><p><strong>Date:</strong> {{ issued_date }}</p><hr><p>If you believe this is a mistake, please contact support.</p><a href="/logout" class="btn btn-primary" style="margin-top:24px; display:inline-block;">Return to Login</a></div><script>{{ live|safe }}</script></body></html>""",
+        css=CSS, ban_info=ban_info, expiry_date=expiry_date, issued_date=issued_date, live=LIVE_JS)
 
 @app.route('/reset_password', methods=['GET', 'POST'])
 def reset_password():
     if 'u' not in session: return redirect(url_for('login'))
     username = session['u']
-    user = get_user(username)
-    if not user:
-        return redirect(url_for('login'))
     if request.method == 'POST':
         new_password = request.form.get('new_password', '').strip()
         confirm_password = request.form.get('confirm_password', '').strip()
         if not new_password or len(new_password) < 3:
             error = "Password must be at least 3 characters long."
-            return render_template_string("... error template ...", css=CSS, error=error)
+            return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
+                css=CSS, error=error, live=LIVE_JS)
         if new_password != confirm_password:
             error = "Passwords do not match."
-            return render_template_string("... error template ...", css=CSS, error=error)
+            return render_template_string("""<!DOCTYPE html><html>... same as above ...</html>""",
+                css=CSS, error=error, live=LIVE_JS)
         try:
-            supabase.table("users").update({
-                "p": hash_password(new_password),
-                "must_reset_password": False
-            }).eq("username", username).execute()
+            supabase.table("users").update({"p": hash_password(new_password), "must_reset_password": False}).eq("username", username).execute()
         except Exception as e:
-            print(f"Error resetting password: {e}")
+            print(f"Password reset error: {e}")
             return "Database error", 500
         return redirect(url_for('home'))
-    return render_template_string("... reset password form ...", css=CSS)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2><p style="color: #9a9aae; margin-bottom: 24px;">Your account was created by an administrator. Please set a secure password.</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
+        css=CSS, live=LIVE_JS)
 
 def get_layout(active):
     u = session.get('u', '')
@@ -223,8 +206,7 @@ def get_layout(active):
     display_name = get_display_name(u) if u else u
     pending_count = count_pending_applications()
     ann = get_announcement()
-
-    header = f'''<div class="header">... (same header HTML) ...</div>'''
+    header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), ("/chat", "Chat", "fa-comments"), ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
     if is_user_admin: tabs.insert(2, ("/admin", "Admin", "fa-crown"))
     sidebar_items = []
@@ -240,7 +222,8 @@ def get_layout(active):
 def home():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Dashboard")
-    return render_template_string("... dashboard template ...", **c, get_display_name=get_display_name)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card welcome-card"><div class="welcome-icon"><i class="fas fa-hand-peace"></i></div><h1 class="welcome-title">Welcome back, {{ get_display_name(u) }}!</h1><p class="welcome-text">Explore games, share media, and connect with the community. Start your journey by checking out the latest games or uploading your own creations.</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, get_display_name=get_display_name)
 
 @app.route('/games')
 def games():
@@ -257,7 +240,8 @@ def games():
                 'thumb': game.get('thumb', DEFAULT_GAME_THUMB),
                 'creator_display': get_display_name(game.get('creator'))
             })
-        return render_template_string("... games template ...", **c, games=games_list, DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB, is_admin=is_admin, get_display_name=get_display_name)
+        return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_admin(u) %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+            **c, games=games_list, DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB, is_admin=is_admin, get_display_name=get_display_name)
     except Exception as e:
         print(f"Error loading games: {e}")
         return "Error loading games", 500
@@ -275,7 +259,7 @@ def delete_game(gid):
         return redirect(url_for('games'))
     except Exception as e:
         print(f"Error deleting game: {e}")
-        return "Error deleting game", 500
+        return "Error", 500
 
 @app.route('/profile/<name>')
 def profile(name):
@@ -287,9 +271,9 @@ def profile(name):
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     is_admin_user = is_admin(name)
     display_name = get_display_name(name)
-    return render_template_string("... profile template ...", **c, full_avatar=full_avatar, t_rbx=target.get('rbx'),
-                                  name=name, display_name=display_name, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC,
-                                  is_admin_user=is_admin_user)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card profile-container"><img src="{{ full_avatar }}" class="profile-avatar" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div class="profile-name">{{ display_name }}{% if is_admin_user %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="profile-display-name"><i class="fas fa-at"></i> @{{ name }}</div><div class="profile-roblox"><i class="fab fa-roblox"></i> {{ t_rbx }}</div></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, full_avatar=full_avatar, t_rbx=target.get('rbx'), name=name, display_name=display_name,
+        DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC, is_admin_user=is_admin_user)
 
 @app.route('/users')
 def users():
@@ -310,10 +294,11 @@ def users():
                 'banned': banned,
                 'is_admin': user.get('is_admin', False)
             })
-        return render_template_string("... users template ...", **c, user_list=user_list, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC)
+        return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-users"></i> Community</h2><div class="grid">{% for usr in user_list %}<div class="card game-card" onclick="location.href='/profile/{{usr.name}}'"><img src="{{usr.pfp}}" class="media-preview" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div class="media-title">{{usr.display_name}}{% if usr.is_admin %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="media-creator"><i class="fas fa-at"></i> @{{usr.name}}</div>{% if usr.banned %}<div style="color: #f87171; font-weight: 500;">Suspended</div>{% endif %}</div>{% endfor %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+            **c, user_list=user_list, DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC)
     except Exception as e:
         print(f"Error loading users: {e}")
-        return "Error loading users", 500
+        return "Error", 500
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
@@ -325,9 +310,10 @@ def link_roblox():
                 supabase.table("users").update({"rbx": rbx}).eq("username", session['u']).execute()
             except Exception as e:
                 print(f"Error linking Roblox: {e}")
-                return "Error updating", 500
+                return "Error", 500
             return redirect(url_for('home'))
-    return render_template_string("... link roblox form ...", css=CSS)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div><script>{{ live|safe }}</script></body></html>""",
+        css=CSS, live=LIVE_JS)
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -336,10 +322,11 @@ def login():
         p = request.form.get('p', '').strip()
         banned, ban_info = is_banned(u)
         if banned:
-            return render_template_string("... ban notice ...", css=CSS, reason=ban_info['reason'])
+            return render_template_string("""<div class="ban-notice">... reason: {{ reason }} ...""", css=CSS, reason=ban_info['reason'])
         user = get_user(u)
         if user:
             stored_password = user['p']
+            # Check if stored password is already SHA-256 hashed
             if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
                 if stored_password == hash_password(p):
                     session.permanent = True
@@ -352,25 +339,77 @@ def login():
                     try:
                         supabase.table("users").update({"p": hash_password(p)}).eq("username", u).execute()
                     except Exception as e:
-                        print(f"Error hashing password: {e}")
+                        print(f"Password hash upgrade error: {e}")
                     session.permanent = True
                     session['u'] = u
                     if user.get('must_reset_password', False):
                         return redirect(url_for('reset_password'))
                     return redirect(url_for('home'))
-        # Invalid credentials
-        return render_template_string("... invalid credentials template ...", css=CSS)
-    return render_template_string("... login form ...", css=CSS)
+        return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""",
+            css=CSS, live=LIVE_JS)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-gem" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Welcome</h2><p style="color:#9a9aae; margin-bottom: 32px;">Sign in to your account</p><form method="post"><div class="form-group"><input name="u" placeholder="Username" required></div><div class="form-group"><input type="password" name="p" placeholder="Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button></form><p style="margin-top: 20px;"><a href="/apply" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(124, 184, 255, 0.15); border-radius: 40px; border: 1px solid rgba(124, 184, 255, 0.3);">Apply for Account</a><br><a href="/application_status" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(45, 212, 191, 0.15); border-radius: 40px; border: 1px solid rgba(45, 212, 191, 0.3);">Check Application Status</a></p></div><script>{{ live|safe }}</script></body></html>""",
+        css=CSS, live=LIVE_JS)
 
 @app.route('/apply', methods=['GET', 'POST'])
 def apply():
-    # Implementation uses supabase.table("applications") for insert/select
-    ...  # (full code similar to your original but using supabase)
-    # I'll include the complete route later for brevity, but the logic is the same.
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '').strip()
+        about = request.form.get('about', '').strip()
+        interests = request.form.get('interests', '').strip()
+        if not username or not password or not about or not interests:
+            return render_template_string("""<div class="card">All fields required</div>""", css=CSS)
+        # Check if user already exists
+        if get_user(username):
+            return render_template_string("""<div class="card">Username taken</div>""", css=CSS)
+        # Check existing application
+        app_res = supabase.table("applications").select("*").eq("username", username).execute()
+        if app_res.data:
+            app_data = app_res.data[0]
+            status = app_data.get('status', 'pending')
+            status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
+            return render_template_string("""... application status display ...""", css=CSS, status=status, status_color=status_color, app_id=app_data['app_id'])
+        # Create application
+        app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
+        supabase.table("applications").insert({
+            "app_id": app_id,
+            "username": username,
+            "password_hash": hash_password(password),
+            "about": about,
+            "interests": interests,
+            "timestamp": time.time(),
+            "status": "pending"
+        }).execute()
+        session['last_applied_id'] = app_id
+        return render_template_string("""... application submitted ...""", css=CSS, app_id=app_id, password=password)
+    return render_template_string("""... application form ...""", css=CSS)
 
 @app.route('/application_status', methods=['GET', 'POST'])
 def application_status():
-    ...  # Supabase queries for applications
+    if request.method == 'POST':
+        app_id = request.form.get('app_id', '').strip()
+        res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
+        if res.data:
+            app_data = res.data[0]
+            status = app_data.get('status', 'pending')
+            status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
+            timestamp = datetime.fromtimestamp(app_data['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
+            return render_template_string("""... status display ...""", css=CSS, status=status, status_color=status_color,
+                app_id=app_id, username=app_data['username'], timestamp=timestamp)
+        else:
+            return render_template_string("""... not found ...""", css=CSS)
+    # GET: show last applied if available
+    last_id = session.get('last_applied_id')
+    if last_id:
+        res = supabase.table("applications").select("*").eq("app_id", last_id).execute()
+        if res.data:
+            app_data = res.data[0]
+            status = app_data.get('status', 'pending')
+            status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
+            timestamp = datetime.fromtimestamp(app_data['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
+            return render_template_string("""... status of recent ...""", css=CSS, status=status, status_color=status_color,
+                app_id=last_id, username=app_data['username'], timestamp=timestamp)
+    return render_template_string("""... check form ...""", css=CSS)
 
 @app.route('/create', methods=['GET', 'POST'])
 @app.route('/edit/<int:gid>', methods=['GET', 'POST'])
@@ -405,14 +444,21 @@ def create_edit(gid=None):
                 supabase.table("games").insert(game_data).execute()
         except Exception as e:
             print(f"Error saving game: {e}")
-            return "Error saving game", 500
+            return "Error", 500
         return redirect(url_for('games'))
-    return render_template_string("... create/edit form ...", **c, g=g)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> {% if g %}Edit Game{% else %}Create Game{% endif %}</h2><div class="card"><form method="post"><div class="form-group"><label>Game Title</label><input name="t" value="{{ g.title if g else '' }}" required></div><div class="form-group"><label>Thumbnail URL</label><input name="i" value="{{ g.thumb if g else '' }}" placeholder="https://..."><small style="color:#9a9aae;">Leave empty for default thumbnail</small></div><div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" rows="20">{{ g.code if g else '' }}</textarea><small style="color:#9a9aae;">Paste your game's HTML/CSS/JS code here</small></div><div style="display: flex; gap: 12px; flex-wrap: wrap;"><button type="submit" class="btn btn-primary">Save Game</button><a href="/games" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, g=g)
 
 @app.route('/admin', methods=['GET', 'POST'])
 def admin():
     if not is_admin(session.get('u')): return redirect(url_for('home'))
     c = get_layout("Admin")
+    last_password = session.pop('last_created_password', None)
+    last_user = session.pop('last_created_user', None)
+    admin_added = session.pop('admin_added', None)
+    admin_removed = session.pop('admin_removed', None)
+    display_name_updated = session.pop('display_name_updated', None)
+
     if request.method == 'POST':
         action = request.form.get('action')
         try:
@@ -449,7 +495,7 @@ def admin():
                     session['admin_removed'] = username
             elif action == 'ban':
                 username = request.form.get('ban_user')
-                reason = request.form.get('ban_reason')
+                reason = request.form.get('ban_reason', '')
                 duration = request.form.get('ban_duration')
                 duration_value = int(request.form.get('ban_duration_value', 0))
                 if username and get_user(username):
@@ -508,10 +554,89 @@ def admin():
             return "Database error", 500
         return redirect(url_for('admin'))
 
-    # Prepare data for admin panel rendering (users, bans, admins, applications)
-    ...
-    # (complete these queries as in the original admin route)
-    return render_template_string("... admin panel ...", **c, ...)
+    # Fetch data for page rendering
+    try:
+        users_all = get_all_users()
+        users_list = []
+        for user in users_all:
+            name = user['username']
+            banned, _ = is_banned(name)
+            users_list.append({
+                'name': name,
+                'display_name': user.get('display_name', name),
+                'banned': banned,
+                'must_reset': user.get('must_reset_password', False),
+                'is_admin': user.get('is_admin', False)
+            })
+        current_admins = [u['username'] for u in users_all if u.get('is_admin')]
+        apps_all = supabase.table("applications").select("*").order("timestamp", desc=True).execute()
+        pending_apps = []
+        processed_apps = []
+        for app in apps_all.data:
+            entry = {
+                'app_id': app['app_id'],
+                'username': app['username'],
+                'about': app.get('about', ''),
+                'interests': app.get('interests', ''),
+                'status': app.get('status', 'pending'),
+                'timestamp': datetime.fromtimestamp(app['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
+            }
+            if app.get('status') in ['accepted', 'denied']:
+                processed_apps.append(entry)
+            else:
+                pending_apps.append(entry)
+        ann = get_announcement()
+    except Exception as e:
+        print(f"Admin data fetch error: {e}")
+        return "Error loading admin data", 500
+
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content">
+<h2><i class="fas fa-crown"></i> Admin Panel</h2>
+<div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3>
+<form method="post"><input type="hidden" name="action" value="create_user">
+<div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width:100%;"></div>
+<button type="submit" class="btn btn-success">Create Account</button></form></div>
+{% if last_password and last_user %}<div class="card" style="border:1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background:#1a1a24; padding:4px 8px; border-radius:8px;">{{ last_password }}</code></p><p style="color:#fbbf24; margin-top:8px;">⚠️ User must reset password on first login.</p></div>{% endif %}
+{% if display_name_updated %}<div class="card" style="border:1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}
+{% if admin_added %}<div class="card" style="border:1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}
+{% if admin_removed %}<div class="card" style="border:1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}
+<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3>
+<form method="post"><input type="hidden" name="action" value="update_display_name">
+<div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width:100%;"></div>
+<div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width:100%;"></div>
+<button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div>
+<div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3>
+<div style="display:flex; gap:20px; flex-wrap:wrap;">
+<form method="post" style="flex:1;"><input type="hidden" name="action" value="add_admin">
+<div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width:100%;"></div>
+<button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form>
+<form method="post" style="flex:1;"><input type="hidden" name="action" value="remove_admin">
+<div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width:100%;"></div>
+<button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>
+{% if current_admins %}<div style="margin-top:16px;"><strong>Current Admins:</strong><div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">{% for admin in current_admins %}<span style="background:rgba(124,184,255,0.15); padding:4px 12px; border-radius:20px;"><i class="fas fa-crown" style="color:#7cb8ff;"></i> {{ admin }}</span>{% endfor %}</div></div>{% endif %}</div>
+<div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3>
+<form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{ ann }}" placeholder="Announcement text" style="width:100%;"></div>
+<button type="submit" class="btn btn-primary">Update Announcement</button></form></div>
+<div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3>
+<form method="post"><input type="hidden" name="action" value="ban">
+<div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width:100%;"></div>
+<div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width:100%;"></div>
+<div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select>
+<input type="number" name="ban_duration_value" placeholder="Duration" value="1">
+<button type="submit" class="btn btn-danger">Ban User</button></div></form></div>
+<div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3>
+<form method="post"><input type="hidden" name="action" value="unban">
+<div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width:100%;"></div>
+<button type="submit" class="btn btn-primary">Unban User</button></form></div>
+<div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>
+{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="margin:0; color:#fbbf24;">{{ app.username }}</h4><span style="color:#94a3b8; font-size:0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div><div class="application-actions"><form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color:#94a3b8; text-align:center; padding:20px;">No pending applications</p>{% endif %}</div>
+<div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>
+{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background:rgba(30,41,59,0.6);"><div class="application-header"><h4 style="margin:0; color:{{ '#4ade80' if app.status == 'accepted' else '#f87171' }};">{{ app.username }} - {{ app.status|title }}</h4><span style="color:#94a3b8; font-size:0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div></div>{% endfor %}{% else %}<p style="color:#94a3b8; text-align:center; padding:20px;">No processed applications</p>{% endif %}</div>
+<div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color:#fbbf24;">Reset Required</span>{% else %}<span style="color:#3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
+</div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, users_list=users_list, last_password=last_password, last_user=last_user,
+        admin_added=admin_added, admin_removed=admin_removed, display_name_updated=display_name_updated,
+        current_admins=current_admins, pending_apps=pending_apps, processed_apps=processed_apps, ann=ann)
 
 @app.route('/play/<int:gid>')
 def play(gid):
@@ -521,7 +646,8 @@ def play(gid):
         game = res.data[0]
         new_plays = game.get('plays', 0) + 1
         supabase.table("games").update({"plays": new_plays}).eq("id", gid).execute()
-        return render_template_string("... play template ...", game=game)
+        return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);}.game-title{font-size:16px;font-weight:600;color:#ffffff;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;font-weight:500;transition:all 0.3s ease;text-decoration:none;}.back-btn:hover{background:rgba(255,255,255,0.15);transform:scale(1.05);}@keyframes slideInUp{from{opacity:0;transform:translateY(-30px);}to{opacity:1;transform:translateY(0);}}#game-frame{width:100%;height:100vh;border:none;background:#0f0f13;}</style></head><body><div class="game-bar"><span class="game-title"><i class="fas fa-gamepad" style="margin-right:8px;"></i>{{ game.title }}</span><button class="back-btn" onclick="location.href='/games'"><i class="fas fa-arrow-left"></i> Exit Game</button></div><iframe id="game-frame" srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="margin-top:55px;height:calc(100vh - 55px);"></iframe><script>{{ live|safe }}</script></body></html>""",
+            game=game, live=LIVE_JS)
     except Exception as e:
         print(f"Error playing game: {e}")
         return "Error", 500
@@ -530,37 +656,37 @@ def play(gid):
 def chat():
     if 'u' not in session: return redirect(url_for('login'))
     c = get_layout("Chat")
-    return render_template_string("... chat disabled notice ...", **c)
+    return render_template_string("""<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-comments"></i> Chat</h2><div class="card" style="max-width:600px; margin:0 auto; text-align:center;"><i class="fas fa-comment-slash" style="font-size:64px; color:#fbbf24; margin-bottom:20px;"></i><h3>Chat Disabled</h3><p style="color:#9a9aae; margin-bottom:20px;">The chat feature has been temporarily disabled due to database resets causing loss of chat history. We're working on a more stable solution.</p><p style="color:#f87171; font-style:italic;">Last reset: May 3, 2026</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c)
 
 @app.route('/api/messages')
 def api_messages():
     if 'u' not in session: return jsonify({'error': 'Not logged in'}), 401
-    since_timestamp = request.args.get('since', type=str)
+    since = request.args.get('since')
     try:
         query = supabase.table("messages").select("*").order("timestamp", desc=False)
-        if since_timestamp:
-            query = query.gt("timestamp", since_timestamp)
+        if since:
+            query = query.gt("timestamp", since)
         res = query.execute()
         messages = res.data
-        # Add display_name & pfp to each message
         for msg in messages:
             msg['display_name'] = get_display_name(msg['user'])
             msg['pfp'] = get_pfp(msg['user'])
-        last_timestamp = messages[-1]['timestamp'] if messages else since_timestamp
-        return jsonify({'new_messages': messages, 'last_timestamp': last_timestamp})
+        last = messages[-1]['timestamp'] if messages else since
+        return jsonify({'new_messages': messages, 'last_timestamp': last})
     except Exception as e:
-        print(f"Error fetching messages: {e}")
+        print(f"API messages error: {e}")
         return jsonify({'error': 'Database error'}), 500
 
 @app.route('/send_message', methods=['POST'])
 def send_message():
     if 'u' not in session: return redirect(url_for('chat'))
-    message_text = request.form.get('message', '').strip()
-    if not message_text: return redirect(url_for('chat'))
+    text = request.form.get('message', '').strip()
+    if not text: return redirect(url_for('chat'))
     try:
         supabase.table("messages").insert({
             "user": session['u'],
-            "text": message_text,
+            "text": text,
             "timestamp": datetime.utcnow().isoformat()
         }).execute()
     except Exception as e:
@@ -572,16 +698,14 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
-# --- Startup initialisation ---
 def init_defaults():
-    """Ensure default admin user & settings exist"""
+    """Create default admin and settings if not exist"""
     try:
-        # Create settings row for announcement if not exist
-        existing = supabase.table("settings").select("*").eq("key", "announcement").execute()
-        if not existing.data:
+        # Ensure announcement setting exists
+        ann = supabase.table("settings").select("*").eq("key", "announcement").execute()
+        if not ann.data:
             supabase.table("settings").insert({"key": "announcement", "value": "Welcome to the site!"}).execute()
-
-        # Create default admin 'Mega' if not present
+        # Create default admin Mega if not present
         mega = get_user("Mega")
         if not mega:
             supabase.table("users").insert({
