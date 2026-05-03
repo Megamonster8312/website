@@ -5,3 +5,4 @@ postgrest
 python-dotenv
 requests
 python-dateutil
+gunicorn
