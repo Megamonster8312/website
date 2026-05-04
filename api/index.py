@@ -151,7 +151,7 @@ def create_paste(creator, title, content, privacy, expires_at=0, password=None):
 def get_paste(paste_id):
     """Get a paste by ID."""
     res = supabase.table("pastes").select("*").eq("id", paste_id).execute()
-    if not res.
+    if not res.data:
         return None
     paste = res.data[0]
     # Check if expired
@@ -253,7 +253,7 @@ def count_pending_applications():
 def is_banned(username):
     """Return (bool, ban_dict_or_None)."""
     res = supabase.table("bans").select("*").eq("username", username).execute()
-    if not res.
+    if not res.data:
         return False, None
     ban_info = res.data[0]
     if ban_info.get('permanent', False):
@@ -1067,7 +1067,7 @@ def login():
             )
 
         user_data = get_user(u)
-        if user_
+        if user_data:
             stored_password = user_data['p']
             # Detect if stored password is already a sha256 hex hash
             if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
@@ -1126,7 +1126,7 @@ def apply():
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Another Application</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Another Application</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
                 css=CSS, live=LIVE_JS,
                 status=status, status_color=status_color, app_id=app_id,
                 username=app_data.get('username', 'Unknown'),
@@ -1162,7 +1162,7 @@ def application_status():
     if request.method == 'POST':
         app_id = request.form.get('app_id', '').strip()
         res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
-        if res.
+        if res.data:
             app_data = res.data[0]
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
@@ -1182,7 +1182,7 @@ def application_status():
     last_app_id = session.get('last_applied_id')
     if last_app_id:
         res = supabase.table("applications").select("*").eq("app_id", last_app_id).execute()
-        if res.
+        if res.data:
             app_data = res.data[0]
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
@@ -1327,7 +1327,7 @@ def admin():
         elif action == 'accept_application':
             app_id = request.form.get('app_id')
             res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
-            if res.
+            if res.data:
                 app_data = res.data[0]
                 username = app_data['username']
                 # Create user account
@@ -1742,7 +1742,8 @@ for i, game in enumerate(all_games):
         supabase.table("games").update({"position": i}).eq("id", game['id']).execute()
 
 
-if __name__ == '__main__':
+# For Vercel deployment - expose the app instance
+try:
     # Ensure the default Mega admin account exists
     mega = get_user("Mega")
     if not mega:
@@ -1765,9 +1766,10 @@ if __name__ == '__main__':
     # Ensure default announcement exists
     if not get_setting("ann"):
         set_setting("ann", "Welcome to the site!")
+except Exception as e:
+    # In serverless environments, initialization might fail during build
+    # so we handle it gracefully
+    print(f"Initialization error (may be expected in build): {e}")
 
-    import sys
-    debug_mode = '--debug' in sys.argv
-    port = int(os.environ.get("PORT", 3000))
-    print(f"🚀 Starting server on port {port} (debug={debug_mode})...")
-    app.run(debug=debug_mode, port=port, host='0.0.0.0')
+# Expose the Flask app for Vercel
+application = app  # Vercel looks for 'application' by default
