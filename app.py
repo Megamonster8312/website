@@ -741,50 +741,6 @@ h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
 ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
 
-.draggable {
-    cursor: move;
-    cursor: grab;
-    user-select: none;
-}
-
-.draggable:active {
-    cursor: grabbing;
-}
-
-.reorder-section {
-    position: relative;
-    padding: 16px;
-    border: 2px dashed var(--border-accent);
-    border-radius: 16px;
-    min-height: 50px;
-    background: rgba(21, 26, 35, 0.5);
-}
-
-.drag-over {
-    background: rgba(45, 212, 191, 0.1);
-    border-color: var(--accent-primary);
-}
-
-.drop-target {
-    border: 2px solid var(--accent-primary);
-}
-
-h1, h2, h3 { margin-bottom: 20px; font-weight: 600; }
-h2 { font-size: 26px; background: linear-gradient(135deg, #fff, var(--text-secondary)); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
-h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
-
-.admin-form-group { margin-bottom: 16px; }
-.admin-form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
-.admin-form-row input, .admin-form-row select { flex: 1; min-width: 140px; }
-
-.chat-message { animation: messageAppear 0.3s ease; }
-@keyframes messageAppear { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: var(--bg-secondary); }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
-
 @media (max-width: 768px) {
     body { font-size: 16px; }
     :root { --sidebar-width: 80px; --header-height: 75px; }
@@ -857,88 +813,6 @@ setInterval(function(){
         if(d.banned && d.u !== 'Mega') { window.location.href = '/banned'; }
     });
 }, 3000);
-
-// Drag and drop functionality
-let draggedElement = null;
-
-function dragStart(e) {
-    draggedElement = this;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/html', this.innerHTML);
-    this.classList.add('drag-over');
-}
-
-function dragEnd(e) {
-    this.classList.remove('drag-over');
-    draggedElement = null;
-}
-
-function dragOver(e) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    return false;
-}
-
-function dragEnter(e) {
-    e.preventDefault();
-    this.classList.add('drop-target');
-}
-
-function dragLeave(e) {
-    this.classList.remove('drop-target');
-}
-
-function drop(e) {
-    e.preventDefault();
-    this.classList.remove('drop-target');
-    
-    if (draggedElement !== this) {
-        // Get position of dropped element
-        const items = Array.from(this.parentNode.children);
-        const fromIndex = items.indexOf(draggedElement);
-        const toIndex = items.indexOf(this);
-        
-        // Send position update to server
-        fetch('/api/reorder', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                gid: draggedElement.dataset.gid,
-                position: toIndex
-            })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                // Move elements in DOM
-                if (fromIndex < toIndex) {
-                    this.parentNode.insertBefore(draggedElement, this.nextSibling);
-                } else {
-                    this.parentNode.insertBefore(draggedElement, this);
-                }
-            } else {
-                alert('Failed to reorder: ' + data.error);
-            }
-        })
-        .catch(error => console.error('Error:', error));
-    }
-}
-
-// Initialize drag and drop
-document.addEventListener('DOMContentLoaded', function() {
-    const draggableItems = document.querySelectorAll('.draggable');
-    draggableItems.forEach(item => {
-        item.setAttribute('draggable', true);
-        item.addEventListener('dragstart', dragStart);
-        item.addEventListener('dragend', dragEnd);
-        item.addEventListener('dragover', dragOver);
-        item.addEventListener('dragenter', dragEnter);
-        item.addEventListener('dragleave', dragLeave);
-        item.addEventListener('drop', drop);
-    });
-});
 """
 
 
@@ -974,25 +848,6 @@ def api_status():
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
     return jsonify({"u": u, "banned": banned})
-
-
-@app.route('/api/reorder', methods=['POST'])
-def api_reorder():
-    if not is_admin(session.get('u')):
-        return jsonify({"success": False, "error": "Permission denied"}), 403
-    
-    data = request.get_json()
-    gid = data.get('gid')
-    position = data.get('position')
-    
-    if gid is None or position is None:
-        return jsonify({"success": False, "error": "Missing parameters"}), 400
-    
-    try:
-        move_game_to_position(gid, position)
-        return jsonify({"success": True})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @app.route('/banned')
@@ -1111,34 +966,11 @@ def games():
             'thumb': game.get('thumb') or DEFAULT_GAME_THUMB,
             'creator_display': get_display_name(game.get('creator', '')),
         })
-    
-    # Add drag-and-drop interface for admins
-    reorder_html = ""
-    if c['is_user_admin']:
-        reorder_html = '''
-        <div class="card">
-            <h3><i class="fas fa-arrows-alt"></i> Reorder Games</h3>
-            <p style="color: var(--text-secondary); margin-bottom: 20px;">Drag and drop games to reorder them</p>
-            <div class="reorder-section">
-                {% for g in games %}
-                <div class="draggable card game-card" style="margin-bottom: 12px;" data-gid="{{g.id}}">
-                    <img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'" style="width: 50px; height: 50px; object-fit: cover; border-radius: 8px; float: left; margin-right: 12px;">
-                    <div style="overflow: hidden;">
-                        <div class="media-title">{{g.title}}</div>
-                        <div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-        '''
-    
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{{ reorder_html|safe }}<div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
         games=games_list,
         DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB,
-        reorder_html=reorder_html if c['is_user_admin'] else '',
     )
 
 
