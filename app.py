@@ -266,67 +266,45 @@ def is_banned(username):
     return True, ban_info
 
 
-def move_game_up(gid):
-    """Move a game up in the order by swapping positions with the previous game."""
+def move_game_to_position(gid, new_pos):
+    """Move a game to a specific position and adjust others accordingly."""
     all_games = get_all_games()
-    if len(all_games) < 2:
+    if len(all_games) <= 1:
         return  # Nothing to reorder
-    
-    # Find the current game
-    current_game = None
-    for game in all_games:
-        if game['id'] == gid:
-            current_game = game
-            break
-    
-    if current_game is None or current_game['position'] == 0:
-        return  # Already at top or invalid position
-    
-    # Find the game that should be above this one
-    target_position = current_game['position'] - 1
-    target_game = None
-    for game in all_games:
-        if game['position'] == target_position:
-            target_game = game
-            break
-    
-    if target_game is None:
-        return  # No game to swap with
-    
-    # Swap positions
-    supabase.table("games").update({"position": target_position}).eq("id", gid).execute()
-    supabase.table("games").update({"position": current_game['position']}).eq("id", target_game['id']).execute()
 
-def move_game_down(gid):
-    """Move a game down in the order by swapping positions with the next game."""
-    all_games = get_all_games()
-    if len(all_games) < 2:
-        return  # Nothing to reorder
-    
-    # Find the current game
-    current_game = None
+    # Find the game to move
+    game_to_move = None
     for game in all_games:
         if game['id'] == gid:
-            current_game = game
+            game_to_move = game
             break
-    
-    if current_game is None:
+
+    if game_to_move is None:
         return  # Game not found
+
+    old_pos = game_to_move['position']
     
-    # Find the game that should be below this one
-    target_position = current_game['position'] + 1
-    target_game = None
-    for game in all_games:
-        if game['position'] == target_position:
-            target_game = game
-            break
-    
-    if target_game is None:
-        return  # No game to swap with
-    
-    # Swap positions
-    supabase.table("games").update({"position": target_position}).eq("id", gid).execute()
-    supabase.table("games").update({"position": current_game['position']}).eq("id", target_game['id']).execute()
+    # Adjust new position to be within valid range
+    if new_pos < 0:
+        new_pos = 0
+    if new_pos >= len(all_games):
+        new_pos = len(all_games) - 1
+
+    # If position didn't change, do nothing
+    if old_pos == new_pos:
+        return
+
+    # Update positions based on direction of movement
+    if new_pos > old_pos:
+        # Moving down: shift items between old and new positions up
+        supabase.table("games").update({"position": old_pos}).eq("id", gid).execute()
+        supabase.table("games").update({"position": old_pos + 1}).gte("position", old_pos + 1).lt("position", new_pos + 1).execute()
+        supabase.table("games").update({"position": new_pos}).eq("id", gid).execute()
+    else:
+        # Moving up: shift items between old and new positions down
+        supabase.table("games").update({"position": old_pos}).eq("id", gid).execute()
+        supabase.table("games").update({"position": old_pos - 1}).gt("position", new_pos).lte("position", old_pos).execute()
+        supabase.table("games").update({"position": new_pos}).eq("id", gid).execute()
 
 
 ### --- CSS (Emerald UI) ---
@@ -763,6 +741,50 @@ h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
 ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
 
+.draggable {
+    cursor: move;
+    cursor: grab;
+    user-select: none;
+}
+
+.draggable:active {
+    cursor: grabbing;
+}
+
+.reorder-section {
+    position: relative;
+    padding: 16px;
+    border: 2px dashed var(--border-accent);
+    border-radius: 16px;
+    min-height: 50px;
+    background: rgba(21, 26, 35, 0.5);
+}
+
+.drag-over {
+    background: rgba(45, 212, 191, 0.1);
+    border-color: var(--accent-primary);
+}
+
+.drop-target {
+    border: 2px solid var(--accent-primary);
+}
+
+h1, h2, h3 { margin-bottom: 20px; font-weight: 600; }
+h2 { font-size: 26px; background: linear-gradient(135deg, #fff, var(--text-secondary)); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
+h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
+
+.admin-form-group { margin-bottom: 16px; }
+.admin-form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.admin-form-row input, .admin-form-row select { flex: 1; min-width: 140px; }
+
+.chat-message { animation: messageAppear 0.3s ease; }
+@keyframes messageAppear { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
+
 @media (max-width: 768px) {
     body { font-size: 16px; }
     :root { --sidebar-width: 80px; --header-height: 75px; }
@@ -835,6 +857,88 @@ setInterval(function(){
         if(d.banned && d.u !== 'Mega') { window.location.href = '/banned'; }
     });
 }, 3000);
+
+// Drag and drop functionality
+let draggedElement = null;
+
+function dragStart(e) {
+    draggedElement = this;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/html', this.innerHTML);
+    this.classList.add('drag-over');
+}
+
+function dragEnd(e) {
+    this.classList.remove('drag-over');
+    draggedElement = null;
+}
+
+function dragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    return false;
+}
+
+function dragEnter(e) {
+    e.preventDefault();
+    this.classList.add('drop-target');
+}
+
+function dragLeave(e) {
+    this.classList.remove('drop-target');
+}
+
+function drop(e) {
+    e.preventDefault();
+    this.classList.remove('drop-target');
+    
+    if (draggedElement !== this) {
+        // Get position of dropped element
+        const items = Array.from(this.parentNode.children);
+        const fromIndex = items.indexOf(draggedElement);
+        const toIndex = items.indexOf(this);
+        
+        // Send position update to server
+        fetch('/api/reorder', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                gid: draggedElement.dataset.gid,
+                position: toIndex
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // Move elements in DOM
+                if (fromIndex < toIndex) {
+                    this.parentNode.insertBefore(draggedElement, this.nextSibling);
+                } else {
+                    this.parentNode.insertBefore(draggedElement, this);
+                }
+            } else {
+                alert('Failed to reorder: ' + data.error);
+            }
+        })
+        .catch(error => console.error('Error:', error));
+    }
+}
+
+// Initialize drag and drop
+document.addEventListener('DOMContentLoaded', function() {
+    const draggableItems = document.querySelectorAll('.draggable');
+    draggableItems.forEach(item => {
+        item.setAttribute('draggable', true);
+        item.addEventListener('dragstart', dragStart);
+        item.addEventListener('dragend', dragEnd);
+        item.addEventListener('dragover', dragOver);
+        item.addEventListener('dragenter', dragEnter);
+        item.addEventListener('dragleave', dragLeave);
+        item.addEventListener('drop', drop);
+    });
+});
 """
 
 
@@ -870,6 +974,25 @@ def api_status():
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
     return jsonify({"u": u, "banned": banned})
+
+
+@app.route('/api/reorder', methods=['POST'])
+def api_reorder():
+    if not is_admin(session.get('u')):
+        return jsonify({"success": False, "error": "Permission denied"}), 403
+    
+    data = request.get_json()
+    gid = data.get('gid')
+    position = data.get('position')
+    
+    if gid is None or position is None:
+        return jsonify({"success": False, "error": "Missing parameters"}), 400
+    
+    try:
+        move_game_to_position(gid, position)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @app.route('/banned')
@@ -988,11 +1111,34 @@ def games():
             'thumb': game.get('thumb') or DEFAULT_GAME_THUMB,
             'creator_display': get_display_name(game.get('creator', '')),
         })
+    
+    # Add drag-and-drop interface for admins
+    reorder_html = ""
+    if c['is_user_admin']:
+        reorder_html = '''
+        <div class="card">
+            <h3><i class="fas fa-arrows-alt"></i> Reorder Games</h3>
+            <p style="color: var(--text-secondary); margin-bottom: 20px;">Drag and drop games to reorder them</p>
+            <div class="reorder-section">
+                {% for g in games %}
+                <div class="draggable card game-card" style="margin-bottom: 12px;" data-gid="{{g.id}}">
+                    <img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'" style="width: 50px; height: 50px; object-fit: cover; border-radius: 8px; float: left; margin-right: 12px;">
+                    <div style="overflow: hidden;">
+                        <div class="media-title">{{g.title}}</div>
+                        <div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        '''
+    
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{{ reorder_html|safe }}<div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
         games=games_list,
         DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB,
+        reorder_html=reorder_html if c['is_user_admin'] else '',
     )
 
 
@@ -1269,14 +1415,10 @@ def admin():
     if request.method == 'POST':
         action = request.form.get('action')
 
-        if action == 'move_game_up':
+        if action == 'move_game_to_position':
             gid = int(request.form.get('gid'))
-            move_game_up(gid)
-            return redirect(url_for('admin'))
-
-        elif action == 'move_game_down':
-            gid = int(request.form.get('gid'))
-            move_game_down(gid)
+            new_pos = int(request.form.get('new_pos'))
+            move_game_to_position(gid, new_pos)
             return redirect(url_for('admin'))
 
         elif action == 'create_user':
@@ -1432,7 +1574,7 @@ def admin():
     all_games = get_all_games()
 
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2><div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-success">Create Account</button></form></div>{% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background: #1a1a24; padding: 4px 8px; border-radius: 8px;">{{ last_password }}</code></p><p style="color: #fbbf24; margin-top: 8px;">⚠️ User must reset password on first login.</p></div>{% endif %}{% if display_name_updated %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}{% if admin_added %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}{% if admin_removed %}<div class="card" style="border: 1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div><div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display: flex; gap: 20px; flex-wrap: wrap;"><form method="post" style="flex: 1;"><input type="hidden" name="action" value="add_admin"><div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form><form method="post" style="flex: 1;"><input type="hidden" name="action" value="remove_admin"><div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width: 100%;"></div><button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top: 16px;"><strong>Current Admins:</strong><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">{% for adm in current_admins %}<span style="background: rgba(124, 184, 255, 0.15); padding: 4px 12px; border-radius: 20px;"><i class="fas fa-crown" style="color: #7cb8ff;"></i> {{ adm }}</span>{% endfor %}</div></div>{% endif %}</div><div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{ ann }}" placeholder="Announcement text" style="width: 100%;"></div><button type="submit" class="btn btn-primary">Update Announcement</button></form></div><div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width: 100%;"></div><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban User</button></div></form></div><div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-primary">Unban User</button></form></div><div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="margin: 0; color: #fbbf24;">{{ app.username }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div><div class="application-actions"><form method="post" style="display: inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display: inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No pending applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background: rgba(50, 30, 40, 0.6);"><div class="application-header"><h4 style="margin: 0; color: #{{ '4ade80' if app.status == 'accepted' else 'f87171' }};">{{ app.username }} - {{ app.status|title }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No processed applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color: #fbbf24;">Reset Required</span>{% else %}<span style="color: #3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div><div class="card"><h3><i class="fas fa-gamepad"></i> Reorder Games</h3><div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Plays</th><th>Actions</th></tr></thead><tbody>{% for game in all_games %}<tr><td>{{ game.title }}</td><td>{{ get_display_name(game.creator) }}</td><td>{{ game.plays }}</td><td><form method="post" style="display: inline;"><input type="hidden" name="action" value="move_game_up"><input type="hidden" name="gid" value="{{ game.id }}"><button type="submit" class="btn btn-secondary" {% if loop.index0 == 0 %}disabled{% endif %}><i class="fas fa-arrow-up"></i> Up</button></form><form method="post" style="display: inline;"><input type="hidden" name="action" value="move_game_down"><input type="hidden" name="gid" value="{{ game.id }}"><button type="submit" class="btn btn-secondary" {% if loop.index0 == all_games|length - 1 %}disabled{% endif %}><i class="fas fa-arrow-down"></i> Down</button></form></td></tr>{% endfor %}</tbody></table></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2><div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-success">Create Account</button></form></div>{% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background: #1a1a24; padding: 4px 8px; border-radius: 8px;">{{ last_password }}</code></p><p style="color: #fbbf24; margin-top: 8px;">⚠️ User must reset password on first login.</p></div>{% endif %}{% if display_name_updated %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}{% if admin_added %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}{% if admin_removed %}<div class="card" style="border: 1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div><div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display: flex; gap: 20px; flex-wrap: wrap;"><form method="post" style="flex: 1;"><input type="hidden" name="action" value="add_admin"><div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form><form method="post" style="flex: 1;"><input type="hidden" name="action" value="remove_admin"><div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width: 100%;"></div><button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top: 16px;"><strong>Current Admins:</strong><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">{% for adm in current_admins %}<span style="background: rgba(124, 184, 255, 0.15); padding: 4px 12px; border-radius: 20px;"><i class="fas fa-crown" style="color: #7cb8ff;"></i> {{ adm }}</span>{% endfor %}</div></div>{% endif %}</div><div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{ ann }}" placeholder="Announcement text" style="width: 100%;"></div><button type="submit" class="btn btn-primary">Update Announcement</button></form></div><div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width: 100%;"></div><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban User</button></div></form></div><div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-primary">Unban User</button></form></div><div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="margin: 0; color: #fbbf24;">{{ app.username }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div><div class="application-actions"><form method="post" style="display: inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display: inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No pending applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background: rgba(50, 30, 40, 0.6);"><div class="application-header"><h4 style="margin: 0; color: #{{ '4ade80' if app.status == 'accepted' else 'f87171' }};">{{ app.username }} - {{ app.status|title }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No processed applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color: #fbbf24;">Reset Required</span>{% else %}<span style="color: #3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div><div class="card"><h3><i class="fas fa-gamepad"></i> Reorder Games</h3><div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Plays</th><th>Current Position</th><th>Move To</th></tr></thead><tbody>{% for game in all_games %}<tr><td>{{ game.title }}</td><td>{{ get_display_name(game.creator) }}</td><td>{{ game.plays }}</td><td>{{ game.position }}</td><td><form method="post" style="display: inline;"><input type="hidden" name="action" value="move_game_to_position"><input type="hidden" name="gid" value="{{ game.id }}"><input type="number" name="new_pos" value="{{ game.position }}" min="0" max="{{ all_games|length - 1 }}" style="width: 80px; padding: 6px;"><button type="submit" class="btn btn-primary">Move</button></form></td></tr>{% endfor %}</tbody></table></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
         users_list=users_list,
         last_password=last_password,
