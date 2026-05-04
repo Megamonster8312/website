@@ -1772,4 +1772,4 @@ except Exception as e:
     print(f"Initialization error (may be expected in build): {e}")
 
 # Expose the Flask app for Vercel
-app = app  # Vercel looks for 'app' by default
+application = app  # Vercel looks for 'application' by default
