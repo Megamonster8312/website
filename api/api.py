@@ -1865,18 +1865,66 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
-# Initialize positions for existing games if needed
-all_games = get_all_games()
-conn = get_db()
-cur = conn.cursor()
-try:
-    for i, game in enumerate(all_games):
-        if game.get('position') is None or game.get('position') == 0:
-            cur.execute("UPDATE games SET position = %s WHERE id = %s;", (i, game['id']))
-    conn.commit()
-finally:
-    cur.close()
-    conn.close()
+
+# --- Middleware, Routes, etc. (all your existing code) ---
+
+# Optional: Function to initialize game positions (call manually or via admin route)
+def initialize_game_positions():
+    """Initialize positions for existing games if they are missing or 0."""
+    print("Initializing game positions...") # Log this action
+    all_games = get_all_games()
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        updates_needed = []
+        for i, game in enumerate(all_games):
+            if game.get('position') is None or game.get('position') == 0:
+                updates_needed.append((i, game['id']))
+
+        if updates_needed:
+            print(f"Updating positions for {len(updates_needed)} games.") # Log count
+            for new_pos, game_id in updates_needed:
+                cur.execute("UPDATE games SET position = %s WHERE id = %s;", (new_pos, game_id))
+            conn.commit()
+            print("Game positions initialized successfully.") # Log success
+        else:
+            print("No games found with missing or zero positions, no update needed.") # Log if no update needed
+    except Exception as e:
+        print(f"Error initializing game positions: {e}") # Log error
+        conn.rollback() # Rollback on error
+    finally:
+        cur.close()
+        conn.close()
 
 # Expose the Flask app for Vercel
 application = app
+
+# --- CRITICAL: Top-level initialization block ---
+# This block runs *only* when the script is executed directly (e.g., python api/api.py locally)
+# It does NOT run when the module is imported by Vercel.
+if __name__ == '__main__':
+    port = int(os.environ.get("PORT", 3000))
+    # Optionally call initialization here if running locally
+    # initialize_game_positions() # Uncomment if you want this to run locally on startup
+    app.run(host='0.0.0.0', port=port, debug=True) # Use debug=False for local prod-like testing
+
+# --- Alternative: Run initialization only once during Vercel function lifecycle ---
+# If you absolutely need this to run on Vercel startup, consider using a flag or
+# a more robust mechanism, but be aware of cold start implications.
+# For now, removing it from the top level is the safest change for Vercel.
+
+# Remove the original block:
+# all_games = get_all_games()
+# conn = get_db()
+# cur = conn.cursor()
+# try:
+#     for i, game in enumerate(all_games):
+#         if game.get('position') is None or game.get('position') == 0:
+#             cur.execute("UPDATE games SET position = %s WHERE id = %s;", (i, game['id']))
+#     conn.commit()
+# finally:
+#     cur.close()
+#     conn.close()
+
+# The 'application = app' line is now the last executable statement at the top level,
+# which is what Vercel needs.
