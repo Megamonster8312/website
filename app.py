@@ -265,58 +265,67 @@ def is_banned(username):
     return True, ban_info
 
 
-# --- Additional helper functions for reordering ---
 def move_game_up(gid):
-    """Move a game up in the order by swapping with the previous game."""
+    """Move a game up in the order by swapping positions with the previous game."""
     all_games = get_all_games()
     if len(all_games) < 2:
         return  # Nothing to reorder
     
-    # Find the index of the current game
-    current_index = None
-    for i, game in enumerate(all_games):
+    # Find the current game
+    current_game = None
+    for game in all_games:
         if game['id'] == gid:
-            current_index = i
+            current_game = game
             break
     
-    # If it's already at the top, nothing to do
-    if current_index is None or current_index == 0:
-        return
+    if current_game is None or current_game['position'] == 0:
+        return  # Already at top or invalid position
     
-    # Swap with the previous game
-    prev_gid = all_games[current_index - 1]['id']
+    # Find the game that should be above this one
+    target_position = current_game['position'] - 1
+    target_game = None
+    for game in all_games:
+        if game['position'] == target_position:
+            target_game = game
+            break
     
-    # Update IDs in a way that avoids conflicts
-    temp_id = -1
-    supabase.table("games").update({"id": temp_id}).eq("id", gid).execute()
-    supabase.table("games").update({"id": gid}).eq("id", prev_gid).execute()
-    supabase.table("games").update({"id": prev_gid}).eq("id", temp_id).execute()
+    if target_game is None:
+        return  # No game to swap with
+    
+    # Swap positions
+    supabase.table("games").update({"position": target_position}).eq("id", gid).execute()
+    supabase.table("games").update({"position": current_game['position']}).eq("id", target_game['id']).execute()
 
 def move_game_down(gid):
-    """Move a game down in the order by swapping with the next game."""
+    """Move a game down in the order by swapping positions with the next game."""
     all_games = get_all_games()
     if len(all_games) < 2:
         return  # Nothing to reorder
     
-    # Find the index of the current game
-    current_index = None
-    for i, game in enumerate(all_games):
+    # Find the current game
+    current_game = None
+    for game in all_games:
         if game['id'] == gid:
-            current_index = i
+            current_game = game
             break
     
-    # If it's already at the bottom, nothing to do
-    if current_index is None or current_index == len(all_games) - 1:
-        return
+    if current_game is None:
+        return  # Game not found
     
-    # Swap with the next game
-    next_gid = all_games[current_index + 1]['id']
+    # Find the game that should be below this one
+    target_position = current_game['position'] + 1
+    target_game = None
+    for game in all_games:
+        if game['position'] == target_position:
+            target_game = game
+            break
     
-    # Update IDs in a way that avoids conflicts
-    temp_id = -1
-    supabase.table("games").update({"id": temp_id}).eq("id", gid).execute()
-    supabase.table("games").update({"id": gid}).eq("id", next_gid).execute()
-    supabase.table("games").update({"id": next_gid}).eq("id", temp_id).execute()
+    if target_game is None:
+        return  # No game to swap with
+    
+    # Swap positions
+    supabase.table("games").update({"position": target_position}).eq("id", gid).execute()
+    supabase.table("games").update({"position": current_game['position']}).eq("id", target_game['id']).execute()
 
 
 ### --- CSS (Emerald UI) ---
