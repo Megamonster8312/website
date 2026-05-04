@@ -1760,6 +1760,12 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
+# Initialize positions for existing games if needed
+all_games = get_all_games()
+for i, game in enumerate(all_games):
+    if game.get('position') is None or game.get('position') == 0:
+        supabase.table("games").update({"position": i}).eq("id", game['id']).execute()
+
 
 if __name__ == '__main__':
     # Ensure the default Mega admin account exists
