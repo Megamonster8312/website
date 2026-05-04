@@ -2,3 +2,4 @@ Flask
 supabase
 requests
 Werkzeug
+psycopg2-binary
