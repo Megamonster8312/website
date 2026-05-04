@@ -7,13 +7,21 @@ import requests
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify
 from datetime import timedelta, datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
+from supabase import create_client, Client
 
 ### --- CONFIGURATION ---
-# Note: Environment variables are not strictly required anymore if not saving data,
-# but we'll keep them for potential future use or checks.
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME_TO_A_RANDOM_STRING")
+
+# Validate environment variables
+if not SUPABASE_URL:
+    raise RuntimeError("Missing required environment variable: SUPABASE_URL")
+if not SUPABASE_KEY:
+    raise RuntimeError("Missing required environment variable: SUPABASE_KEY")
+
+# Initialize Supabase client
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -24,47 +32,68 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
 
-# Mock data storage (in-memory, lost on restart) - Simulating Supabase tables
-mock_users = {
-    "Mega": {
-        "username": "Mega",
-        "p": hashlib.sha256("defaultpass".encode()).hexdigest(), # Hashed default pass
-        "rbx": "Megamonster8312",
-        "must_reset_password": True,
-        "display_name": "Mega",
-        "avatar_file": None,
-        "is_admin": True,
-    },
-    "demo": {
-        "username": "demo",
-        "p": hashlib.sha256("demopass".encode()).hexdigest(), # Hashed demo pass
-        "rbx": "DemoUser",
-        "must_reset_password": False,
-        "display_name": "Demo User",
-        "avatar_file": None,
-        "is_admin": False,
-    }
-}
-mock_games = [
-    {"id": 1, "title": "Sample Game 1", "creator": "Mega", "thumb": DEFAULT_GAME_THUMB, "code": "<h1>Hello World!</h1>", "plays": 10, "likes": 2, "liked_by": [], "position": 0},
-    {"id": 2, "title": "Sample Game 2", "creator": "demo", "thumb": DEFAULT_GAME_THUMB, "code": "<h2>Another Sample</h2>", "plays": 5, "likes": 1, "liked_by": [], "position": 1},
-]
-mock_bans = {} # username -> ban info
-mock_applications = {} # app_id -> application info
-mock_settings = {"ann": "Welcome to the demo site!"}
-mock_messages = [] # List of messages
-mock_pastes = {} # paste_id -> paste info
-
 # ---------------------------------------------------------------------------
-# MOCK DATABASE SCHEMA SIMULATION (using dictionaries)
+# DATABASE SCHEMA EXPECTED IN SUPABASE
 # ---------------------------------------------------------------------------
-# Table: users (simulated by mock_users)
-# Table: games (simulated by mock_games)
-# Table: bans (simulated by mock_bans)
-# Table: applications (simulated by mock_applications)
-# Table: settings (simulated by mock_settings)
-# Table: messages (simulated by mock_messages)
-# Table: pastes (simulated by mock_pastes)
+# Table: users
+#   username        text  PRIMARY KEY
+#   p               text  (hashed password)
+#   rbx             text  (nullable)
+#   must_reset_password  boolean  DEFAULT true
+#   display_name    text
+#   avatar_file     text  (nullable)
+#   is_admin        boolean  DEFAULT false
+#
+# Table: games
+#   id              bigint  PRIMARY KEY GENERATED ALWAYS AS IDENTITY
+#   title           text
+#   creator         text  (username)
+#   thumb           text
+#   code            text
+#   plays           bigint  DEFAULT 0
+#   likes           bigint  DEFAULT 0
+#   liked_by        text[]  DEFAULT '{}'
+#   position        integer  DEFAULT 0
+#
+# Table: bans
+#   username        text  PRIMARY KEY
+#   reason          text
+#   permanent       boolean
+#   expires         float8  (unix timestamp, 0 = no expiry)
+#   issued_by       text
+#   issued_at       float8
+#
+# Table: applications
+#   app_id          text  PRIMARY KEY
+#   username        text
+#   password_hash   text
+#   about           text
+#   interests       text
+#   timestamp       float8
+#   status          text  DEFAULT 'pending'
+#   processed_by    text  (nullable)
+#   processed_at    float8  (nullable)
+#
+# Table: settings
+#   key             text  PRIMARY KEY
+#   value           text
+#
+# Table: messages
+#   id              bigint  PRIMARY KEY GENERATED ALWAYS AS IDENTITY
+#   user            text
+#   text            text
+#   timestamp       text
+#
+# Table: pastes
+#   id              text  PRIMARY KEY
+#   creator         text  (username)
+#   title           text
+#   content         text
+#   created_at      float8
+#   expires_at      float8  (0 = no expiry)
+#   privacy         text  ('public', 'unlisted', 'private')
+#   password        text  (nullable, hashed)
+#   views           bigint  DEFAULT 0
 # ---------------------------------------------------------------------------
 
 
@@ -107,13 +136,13 @@ def get_roblox_avatar_url(username):
         return DEFAULT_PROFILE_PIC
 
 
-# --- Paste Helper Functions (Mock) ---
+# --- Paste Helper Functions ---
 def create_paste(creator, title, content, privacy, expires_at=0, password=None):
     """Create a new paste with a random ID."""
     paste_id = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8))
     if password:
         password = hash_password(password)
-    paste_data = {
+    supabase.table("pastes").insert({
         "id": paste_id,
         "creator": creator,
         "title": title,
@@ -123,26 +152,23 @@ def create_paste(creator, title, content, privacy, expires_at=0, password=None):
         "privacy": privacy,
         "password": password,
         "views": 0,
-    }
-    mock_pastes[paste_id] = paste_data # Simulate insertion
+    }).execute()
     return paste_id
 
 def get_paste(paste_id):
     """Get a paste by ID."""
-    paste = mock_pastes.get(paste_id)
-    if not paste:
+    res = supabase.table("pastes").select("*").eq("id", paste_id).execute()
+    if not res.
         return None
+    paste = res.data[0]
     # Check if expired
     if paste.get('expires_at', 0) > 0 and time.time() > paste['expires_at']:
-        del mock_pastes[paste_id] # Simulate deletion
+        supabase.table("pastes").delete().eq("id", paste_id).execute()
         return None
     return paste
 
 def update_paste(paste_id, title, content, privacy, expires_at=0, password=None):
     """Update an existing paste."""
-    paste = mock_pastes.get(paste_id)
-    if not paste:
-        return
     update_data = {
         "title": title,
         "content": content,
@@ -151,74 +177,63 @@ def update_paste(paste_id, title, content, privacy, expires_at=0, password=None)
     }
     if password is not None:  # Only update password if provided
         update_data["password"] = hash_password(password) if password else None
-    paste.update(update_data) # Simulate update
+    supabase.table("pastes").update(update_data).eq("id", paste_id).execute()
 
 def delete_paste(paste_id):
     """Delete a paste by ID."""
-    mock_pastes.pop(paste_id, None) # Simulate deletion
+    supabase.table("pastes").delete().eq("id", paste_id).execute()
 
 def get_user_pastes(username):
     """Get all pastes for a user (including private ones)."""
-    user_pastes = []
-    for paste in mock_pastes.values():
-        if paste['creator'] == username:
-            user_pastes.append(paste)
-    user_pastes.sort(key=lambda x: x['created_at'], reverse=True)
-    return user_pastes
+    res = supabase.table("pastes").select("*").eq("creator", username).order("created_at", desc=True).execute()
+    return res.data or []
 
 def get_public_pastes():
     """Get all public pastes."""
-    public_pastes = []
-    for paste in mock_pastes.values():
-        if paste['privacy'] == 'public':
-            public_pastes.append(paste)
-    public_pastes.sort(key=lambda x: x['created_at'], reverse=True)
-    return public_pastes
+    res = supabase.table("pastes").select("*").eq("privacy", "public").order("created_at", desc=True).execute()
+    return res.data or []
 
 def get_recent_pastes(limit=20):
     """Get recent public and unlisted pastes."""
-    recent_pastes = []
-    for paste in mock_pastes.values():
-        if paste['privacy'] in ['public', 'unlisted']:
-            recent_pastes.append(paste)
-    recent_pastes.sort(key=lambda x: x['created_at'], reverse=True)
-    return recent_pastes[:limit]
+    res = supabase.table("pastes").select("*").in_("privacy", ["public", "unlisted"]).order("created_at", desc=True).limit(limit).execute()
+    return res.data or []
 
 
-# --- Mock Supabase helpers ---
+# --- Supabase helpers ---
 
 def get_user(username):
     """Return a single user row dict or None."""
-    return mock_users.get(username)
+    res = supabase.table("users").select("*").eq("username", username).execute()
+    return res.data[0] if res.data else None
 
 
 def get_all_users():
     """Return list of all user row dicts."""
-    return list(mock_users.values())
+    res = supabase.table("users").select("*").execute()
+    return res.data or []
 
 
 def get_all_games():
     """Return list of all game row dicts, ordered by position."""
-    sorted_games = sorted(mock_games, key=lambda x: x.get('position', 0))
-    return sorted_games
+    res = supabase.table("games").select("*").order("position").execute()
+    return res.data or []
 
 
 def get_game(gid):
     """Return a single game row dict by integer id or None."""
-    for game in mock_games:
-        if game['id'] == gid:
-            return game
-    return None
+    res = supabase.table("games").select("*").eq("id", gid).execute()
+    return res.data[0] if res.data else None
 
 
 def get_setting(key, default=""):
     """Read a value from the settings table."""
-    return mock_settings.get(key, default)
+    res = supabase.table("settings").select("value").eq("key", key).execute()
+    return res.data[0]['value'] if res.data else default
 
 
 def set_setting(key, value):
     """Upsert a key/value pair in the settings table."""
-    mock_settings[key] = value # Simulate upsert
+    supabase.table("settings").upsert({"key": key, "value": value}).execute()
 
 
 def is_admin(username):
@@ -238,24 +253,22 @@ def get_pfp(username):
 
 
 def count_pending_applications():
-    count = 0
-    for app in mock_applications.values():
-        if app.get('status') == 'pending':
-            count += 1
-    return count
+    res = supabase.table("applications").select("app_id").eq("status", "pending").execute()
+    return len(res.data) if res.data else 0
 
 
 def is_banned(username):
     """Return (bool, ban_dict_or_None)."""
-    ban_info = mock_bans.get(username)
-    if not ban_info:
+    res = supabase.table("bans").select("*").eq("username", username).execute()
+    if not res.
         return False, None
+    ban_info = res.data[0]
     if ban_info.get('permanent', False):
         return True, ban_info
     expiry = ban_info.get('expires', 0)
     if expiry and expiry > 0 and time.time() > expiry:
         # Ban has expired — remove it
-        del mock_bans[username] # Simulate deletion
+        supabase.table("bans").delete().eq("username", username).execute()
         return False, None
     return True, ban_info
 
@@ -291,26 +304,14 @@ def move_game_to_position(gid, new_pos):
     # Update positions based on direction of movement
     if new_pos > old_pos:
         # Moving down: shift items between old and new positions up
-        for game in mock_games:
-            if game['position'] == gid: # Find the game by ID
-                 game['position'] = old_pos
-        for game in mock_games:
-            if old_pos < game['position'] <= new_pos:
-                game['position'] -= 1
-        for game in mock_games:
-            if game['id'] == gid:
-                game['position'] = new_pos
+        supabase.table("games").update({"position": old_pos}).eq("id", gid).execute()
+        supabase.table("games").update({"position": old_pos + 1}).gte("position", old_pos + 1).lt("position", new_pos + 1).execute()
+        supabase.table("games").update({"position": new_pos}).eq("id", gid).execute()
     else:
         # Moving up: shift items between old and new positions down
-        for game in mock_games:
-            if game['position'] == gid:
-                game['position'] = old_pos
-        for game in mock_games:
-            if new_pos <= game['position'] < old_pos:
-                game['position'] += 1
-        for game in mock_games:
-            if game['id'] == gid:
-                game['position'] = new_pos
+        supabase.table("games").update({"position": old_pos}).eq("id", gid).execute()
+        supabase.table("games").update({"position": old_pos - 1}).gt("position", new_pos).lte("position", old_pos).execute()
+        supabase.table("games").update({"position": new_pos}).eq("id", gid).execute()
 
 
 ### --- CSS (Emerald UI) ---
@@ -894,12 +895,10 @@ def reset_password():
                 """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
                 css=CSS, error=error, live=LIVE_JS,
             )
-        # Simulate password update
-        user = get_user(username)
-        if user:
-            user['p'] = hash_password(new_password)
-            user['must_reset_password'] = False
-        flash("Password updated successfully!", "success")
+        supabase.table("users").update({
+            "p": hash_password(new_password),
+            "must_reset_password": False,
+        }).eq("username", username).execute()
         return redirect(url_for('home'))
     return render_template_string(
         """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2><p style="color: #9a9aae; margin-bottom: 24px;">Your account was created by an administrator. Please set a secure password.</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
@@ -917,7 +916,7 @@ def get_layout(active):
     pending_count = count_pending_applications()
     ann = get_setting("ann", "Welcome to the site!")
 
-    header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
+    header = f'<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href=\'/profile/{u}\'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'
     
     # Updated tabs to include Pastebin
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), 
@@ -931,7 +930,7 @@ def get_layout(active):
         active_class = "active" if active == name else ""
         red_dot = '<span class="pending-dot"></span>' if name == "Admin" and pending_count > 0 else ''
         sidebar_items.append(f'<a href="{url}" class="nav-item {active_class}"><i class="fas {icon}"></i><span>{name}</span>{red_dot}</a>')
-    sidebar = f'''<div class="sidebar">{" ".join(sidebar_items)}<div class="divider"></div><a href="/logout" class="nav-item logout-item"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a></div>'''
+    sidebar = f'<div class="sidebar">{" ".join(sidebar_items)}<div class="divider"></div><a href="/logout" class="nav-item logout-item"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a></div>'
     announcement = f'<div class="announcement"><i class="fas fa-bullhorn"></i> {ann or "All systems operational"}</div>'
     return {
         "header": header,
@@ -991,9 +990,7 @@ def delete_game(gid):
         return "Game not found", 404
     if game['creator'] != session['u'] and not is_admin(session['u']):
         return redirect(url_for('games'))
-    # Simulate deletion
-    global mock_games
-    mock_games = [g for g in mock_games if g['id'] != gid]
+    supabase.table("games").delete().eq("id", gid).execute()
     return redirect(url_for('games'))
 
 
@@ -1055,11 +1052,7 @@ def link_roblox():
     if request.method == 'POST':
         rbx = request.form.get('rbx_user', '').strip()
         if rbx:
-            # Simulate linking Roblox account
-            user = get_user(session['u'])
-            if user:
-                user['rbx'] = rbx
-            flash("Roblox account linked successfully!", "success")
+            supabase.table("users").update({"rbx": rbx}).eq("username", session['u']).execute()
             return redirect(url_for('home'))
     return render_template_string(
         """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div><script>{{ live|safe }}</script></body></html>""",
@@ -1081,7 +1074,7 @@ def login():
             )
 
         user_data = get_user(u)
-        if user_data:
+        if user_
             stored_password = user_data['p']
             # Detect if stored password is already a sha256 hex hash
             if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
@@ -1094,7 +1087,7 @@ def login():
             else:
                 # Plain-text legacy password — hash and update
                 if stored_password == p:
-                    user_data['p'] = hash_password(p) # Simulate update
+                    supabase.table("users").update({"p": hash_password(p)}).eq("username", u).execute()
                     session.permanent = True
                     session['u'] = u
                     if user_data.get('must_reset_password', False):
@@ -1133,14 +1126,9 @@ def apply():
             )
 
         # Check if application already exists for this username
-        existing_app = None
-        for app in mock_applications.values():
-            if app['username'] == username:
-                existing_app = app
-                break
-                
-        if existing_app:
-            app_data = existing_app
+        existing = supabase.table("applications").select("*").eq("username", username).execute()
+        if existing.data:
+            app_data = existing.data[0]
             app_id = app_data['app_id']
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
@@ -1153,8 +1141,7 @@ def apply():
             )
 
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
-        # Simulate application creation
-        mock_applications[app_id] = {
+        supabase.table("applications").insert({
             "app_id": app_id,
             "username": username,
             "password_hash": hash_password(password),
@@ -1162,7 +1149,7 @@ def apply():
             "interests": interests,
             "timestamp": time.time(),
             "status": "pending",
-        }
+        }).execute()
 
         session['last_applied_id'] = app_id
 
@@ -1181,8 +1168,9 @@ def apply():
 def application_status():
     if request.method == 'POST':
         app_id = request.form.get('app_id', '').strip()
-        app_data = mock_applications.get(app_id)
-        if app_data:
+        res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
+        if res.
+            app_data = res.data[0]
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
@@ -1200,8 +1188,9 @@ def application_status():
 
     last_app_id = session.get('last_applied_id')
     if last_app_id:
-        app_data = mock_applications.get(last_app_id)
-        if app_data:
+        res = supabase.table("applications").select("*").eq("app_id", last_app_id).execute()
+        if res.
+            app_data = res.data[0]
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
@@ -1244,18 +1233,9 @@ def create_edit(gid=None):
             "liked_by": g.get('liked_by', []) if g else [],
         }
         if gid is not None and g:
-            # Simulate update
-            for i, game in enumerate(mock_games):
-                if game['id'] == gid:
-                    mock_games[i].update(new_g)
-                    break
+            supabase.table("games").update(new_g).eq("id", gid).execute()
         else:
-            # Simulate insert
-            new_id = max([g['id'] for g in mock_games], default=0) + 1
-            new_g['id'] = new_id
-            new_g['position'] = len(mock_games)
-            mock_games.append(new_g)
-        flash("Game saved successfully!", "success")
+            supabase.table("games").insert(new_g).execute()
         return redirect(url_for('games'))
 
     return render_template_string(
@@ -1278,15 +1258,13 @@ def admin():
             gid = int(request.form.get('gid'))
             new_pos = int(request.form.get('new_pos'))
             move_game_to_position(gid, new_pos)
-            flash("Game moved successfully!", "success")
             return redirect(url_for('admin'))
 
         elif action == 'create_user':
             username = request.form.get('new_username', '').strip()
             if username and not get_user(username):
                 random_password = generate_random_password(8)
-                # Simulate user creation
-                mock_users[username] = {
+                supabase.table("users").insert({
                     "username": username,
                     "p": hash_password(random_password),
                     "rbx": None,
@@ -1294,43 +1272,31 @@ def admin():
                     "display_name": username,
                     "avatar_file": None,
                     "is_admin": False,
-                }
+                }).execute()
                 session['last_created_password'] = random_password
                 session['last_created_user'] = username
-                flash("User created successfully!", "success")
-            else:
-                flash("Username already exists or is invalid.", "error")
             return redirect(url_for('admin'))
 
         elif action == 'update_display_name':
             username = request.form.get('display_name_user', '').strip()
             new_display_name = request.form.get('new_display_name', '').strip()
             if username and new_display_name and get_user(username):
-                user = get_user(username)
-                user['display_name'] = new_display_name
-                flash("Display name updated successfully!", "success")
-            else:
-                flash("User not found or invalid input.", "error")
+                supabase.table("users").update({"display_name": new_display_name}).eq("username", username).execute()
+                session['display_name_updated'] = username
             return redirect(url_for('admin'))
 
         elif action == 'add_admin':
             username = request.form.get('admin_username', '').strip()
             if username and get_user(username):
-                user = get_user(username)
-                user['is_admin'] = True
-                flash("Admin privileges granted!", "success")
-            else:
-                flash("User not found.", "error")
+                supabase.table("users").update({"is_admin": True}).eq("username", username).execute()
+                session['admin_added'] = username
             return redirect(url_for('admin'))
 
         elif action == 'remove_admin':
             username = request.form.get('remove_admin_username', '').strip()
             if username and get_user(username):
-                user = get_user(username)
-                user['is_admin'] = False
-                flash("Admin privileges revoked!", "success")
-            else:
-                flash("User not found.", "error")
+                supabase.table("users").update({"is_admin": False}).eq("username", username).execute()
+                session['admin_removed'] = username
             return redirect(url_for('admin'))
 
         elif action == 'ban':
@@ -1349,36 +1315,30 @@ def admin():
                     expires = time.time() + (duration_value * 86400)
                 elif duration == 'weeks':
                     expires = time.time() + (duration_value * 604800)
-                # Simulate ban creation
-                mock_bans[username] = {
+                supabase.table("bans").upsert({
                     "username": username,
                     "reason": reason,
                     "permanent": permanent,
                     "expires": expires,
                     "issued_by": u,
                     "issued_at": time.time(),
-                }
-                flash("User banned successfully!", "success")
-            else:
-                flash("User not found.", "error")
+                }).execute()
             return redirect(url_for('admin'))
 
         elif action == 'unban':
             username = request.form.get('unban_user')
             if username:
-                mock_bans.pop(username, None) # Simulate unban
-                flash("User unbanned successfully!", "success")
-            else:
-                flash("Username not provided.", "error")
+                supabase.table("bans").delete().eq("username", username).execute()
             return redirect(url_for('admin'))
 
         elif action == 'accept_application':
             app_id = request.form.get('app_id')
-            app_data = mock_applications.get(app_id)
-            if app_data:
+            res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
+            if res.
+                app_data = res.data[0]
                 username = app_data['username']
-                # Simulate user creation from application
-                mock_users[username] = {
+                # Create user account
+                supabase.table("users").insert({
                     "username": username,
                     "p": app_data['password_hash'],
                     "rbx": None,
@@ -1386,31 +1346,26 @@ def admin():
                     "display_name": username,
                     "avatar_file": None,
                     "is_admin": False,
-                }
+                }).execute()
                 # Update application status
-                app_data['status'] = 'accepted'
-                app_data['processed_by'] = u
-                app_data['processed_at'] = time.time()
-                flash("Application accepted and user created!", "success")
-            else:
-                flash("Application not found.", "error")
+                supabase.table("applications").update({
+                    "status": "accepted",
+                    "processed_by": u,
+                    "processed_at": time.time(),
+                }).eq("app_id", app_id).execute()
             return redirect(url_for('admin'))
 
         elif action == 'deny_application':
             app_id = request.form.get('app_id')
-            app_data = mock_applications.get(app_id)
-            if app_data:
-                app_data['status'] = 'denied'
-                app_data['processed_by'] = u
-                app_data['processed_at'] = time.time()
-                flash("Application denied.", "success")
-            else:
-                flash("Application not found.", "error")
+            supabase.table("applications").update({
+                "status": "denied",
+                "processed_by": u,
+                "processed_at": time.time(),
+            }).eq("app_id", app_id).execute()
             return redirect(url_for('admin'))
 
         elif 'a' in request.form:
             set_setting("ann", request.form.get('a', ''))
-            flash("Announcement updated!", "success")
             return redirect(url_for('admin'))
 
     last_password = session.pop('last_created_password', None)
@@ -1434,10 +1389,11 @@ def admin():
 
     current_admins = [u_row['username'] for u_row in all_users if u_row.get('is_admin', False)]
 
-    # Prepare application lists
+    apps_res = supabase.table("applications").select("*").order("timestamp").execute()
+    all_apps = apps_res.data or []
     pending_apps = []
     processed_apps = []
-    for app_data in mock_applications.values():
+    for app_data in all_apps:
         app_entry = {
             'app_id': app_data['app_id'],
             'username': app_data['username'],
@@ -1478,11 +1434,8 @@ def play(gid):
     game = get_game(gid)
     if not game:
         return "Game not found", 404
-    # Simulate incrementing play count
-    for g in mock_games:
-        if g['id'] == gid:
-            g['plays'] = g.get('plays', 0) + 1
-            break
+    # Increment play count
+    supabase.table("games").update({"plays": game.get('plays', 0) + 1}).eq("id", gid).execute()
     return render_template_string(
         """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);animation:slideInUp 0.5s ease;}.game-title{font-size:16px;font-weight:600;color:#ffffff;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;font-weight:500;transition:all 0.3s ease;text-decoration:none;}.back-btn:hover{background:rgba(255,255,255,0.15);transform:scale(1.05);text-decoration:none;}@keyframes slideInUp{from{opacity:0;transform:translateY(-30px);}to{opacity:1;transform:translateY(0);}}#game-frame{width:100%;height:100vh;border:none;background:#0f0f13;}</style></head><body><div class="game-bar"><span class="game-title"><i class="fas fa-gamepad" style="margin-right:8px;"></i>{{ game.title }}</span><button class="back-btn" onclick="location.href='/games'"><i class="fas fa-arrow-left"></i> Exit Game</button></div><iframe id="game-frame" srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="margin-top:55px;height:calc(100vh - 55px);"></iframe><script>{{ live|safe }}</script></body></html>""",
         game=game, live=LIVE_JS,
@@ -1505,8 +1458,8 @@ def api_messages():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
     since_timestamp = request.args.get('since', type=str)
-    # Use the mock_messages list
-    all_messages = mock_messages
+    res = supabase.table("messages").select("*").order("id").execute()
+    all_messages = res.data or []
 
     if since_timestamp:
         try:
@@ -1547,15 +1500,18 @@ def send_message():
     try:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         # Keep only last 100 messages: fetch count, delete oldest if needed
-        # Simulate keeping last 100
-        if len(mock_messages) >= 100:
-            mock_messages.pop(0) # Remove oldest
-        # Simulate inserting new message
-        mock_messages.append({
+        count_res = supabase.table("messages").select("id", count="exact").execute()
+        total = count_res.count or 0
+        if total >= 100:
+            oldest_res = supabase.table("messages").select("id").order("id").limit(total - 99).execute()
+            if oldest_res.
+                ids_to_delete = [row['id'] for row in oldest_res.data]
+                supabase.table("messages").delete().in_("id", ids_to_delete).execute()
+        supabase.table("messages").insert({
             "user": session['u'],
             "text": message_text,
             "timestamp": timestamp,
-        })
+        }).execute()
     except Exception as e:
         print(f"Error saving message: {e}")
     return redirect(url_for('chat'))
@@ -1640,7 +1596,6 @@ def create_paste_route():
             expires_at=expires_at,
             password=password if privacy == 'private' else None
         )
-        flash("Paste created successfully!", "success")
         return redirect(url_for('view_paste', paste_id=paste_id))
     
     return render_template_string(
@@ -1669,8 +1624,9 @@ def view_paste(paste_id):
             **c,
         )
     
-    # Simulate incrementing view count
+    # Increment view count
     if paste['creator'] != u:  # Don't count creator's views
+        supabase.table("pastes").update({"views": paste['views'] + 1}).eq("id", paste_id).execute()
         paste['views'] += 1
     
     # Format timestamp
@@ -1726,7 +1682,6 @@ def edit_paste(paste_id):
             expires_at=expires_at,
             password=password if privacy == 'private' else None
         )
-        flash("Paste updated successfully!", "success")
         return redirect(url_for('view_paste', paste_id=paste_id))
     
     # Determine expiration option
@@ -1759,7 +1714,6 @@ def delete_paste_route(paste_id):
     paste = get_paste(paste_id)
     if paste and paste['creator'] == u:
         delete_paste(paste_id)
-        flash("Paste deleted successfully!", "success")
     
     return redirect(url_for('pastebin'))
 
@@ -1792,10 +1746,37 @@ def logout():
 all_games = get_all_games()
 for i, game in enumerate(all_games):
     if game.get('position') is None or game.get('position') == 0:
-        for j, g in enumerate(mock_games):
-            if g['id'] == game['id']:
-                mock_games[j]['position'] = i
-                break
+        supabase.table("games").update({"position": i}).eq("id", game['id']).execute()
+
+
+# For Vercel deployment - expose the app instance
+try:
+    # Ensure the default Mega admin account exists
+    mega = get_user("Mega")
+    if not mega:
+        supabase.table("users").insert({
+            "username": "Mega",
+            "p": hash_password("defaultpass"),
+            "rbx": "Megamonster8312",
+            "must_reset_password": True,
+            "display_name": "Mega",
+            "avatar_file": None,
+            "is_admin": True,
+        }).execute()
+        print("📌 Mega created as default admin")
+    elif not mega.get('is_admin'):
+        supabase.table("users").update({"is_admin": True}).eq("username", "Mega").execute()
+        print("📌 Mega promoted to admin")
+    else:
+        print("📌 Mega already exists as admin")
+
+    # Ensure default announcement exists
+    if not get_setting("ann"):
+        set_setting("ann", "Welcome to the site!")
+except Exception as e:
+    # In serverless environments, initialization might fail during build
+    # so we handle it gracefully
+    print(f"Initialization error (may be expected in build): {e}")
 
 # Expose the Flask app for Vercel
-application = app
+application = app  # Vercel looks for 'application' by default
