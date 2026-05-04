@@ -46,6 +46,7 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 #   plays           bigint  DEFAULT 0
 #   likes           bigint  DEFAULT 0
 #   liked_by        text[]  DEFAULT '{}'
+#   position        integer  DEFAULT 0
 #
 # Table: bans
 #   username        text  PRIMARY KEY
@@ -206,8 +207,8 @@ def get_all_users():
 
 
 def get_all_games():
-    """Return list of all game row dicts, ordered by id."""
-    res = supabase.table("games").select("*").order("id").execute()
+    """Return list of all game row dicts, ordered by position."""
+    res = supabase.table("games").select("*").order("position").execute()
     return res.data or []
 
 
