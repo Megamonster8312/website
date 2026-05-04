@@ -7,14 +7,15 @@ import requests
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify
 from datetime import timedelta, datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
-from supabase import create_client, Client
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 ### --- CONFIGURATION ---
-SUPABASE_URL = os.environ.get("SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
+NEON_DATABASE_URL = os.environ.get("NEON_DATABASE_URL")
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME_TO_A_RANDOM_STRING")
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+if not NEON_DATABASE_URL:
+    raise RuntimeError("Missing required environment variable: NEON_DATABASE_URL")
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -25,57 +26,10 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
 
-# ---------------------------------------------------------------------------
-# DATABASE SCHEMA EXPECTED IN SUPABASE
-# ---------------------------------------------------------------------------
-# Table: users
-#   username        text  PRIMARY KEY
-#   p               text  (hashed password)
-#   rbx             text  (nullable)
-#   must_reset_password  boolean  DEFAULT true
-#   display_name    text
-#   avatar_file     text  (nullable)
-#   is_admin        boolean  DEFAULT false
-#
-# Table: games
-#   id              bigint  PRIMARY KEY GENERATED ALWAYS AS IDENTITY
-#   title           text
-#   creator         text  (username)
-#   thumb           text
-#   code            text
-#   plays           bigint  DEFAULT 0
-#   likes           bigint  DEFAULT 0
-#   liked_by        text[]  DEFAULT '{}'
-#
-# Table: bans
-#   username        text  PRIMARY KEY
-#   reason          text
-#   permanent       boolean
-#   expires         float8  (unix timestamp, 0 = no expiry)
-#   issued_by       text
-#   issued_at       float8
-#
-# Table: applications
-#   app_id          text  PRIMARY KEY
-#   username        text
-#   password_hash   text
-#   about           text
-#   interests       text
-#   timestamp       float8
-#   status          text  DEFAULT 'pending'
-#   processed_by    text  (nullable)
-#   processed_at    float8  (nullable)
-#
-# Table: settings
-#   key             text  PRIMARY KEY
-#   value           text
-#
-# Table: messages
-#   id              bigint  PRIMARY KEY GENERATED ALWAYS AS IDENTITY
-#   user            text
-#   text            text
-#   timestamp       text
-# ---------------------------------------------------------------------------
+
+# --- Database Helper ---
+def get_db():
+    return psycopg2.connect(NEON_DATABASE_URL, cursor_factory=RealDictCursor)
 
 
 # --- Helper Functions ---
@@ -117,41 +71,66 @@ def get_roblox_avatar_url(username):
         return DEFAULT_PROFILE_PIC
 
 
-# --- Supabase helpers ---
+# --- Supabase-compatible helpers (now using Neon) ---
 
 def get_user(username):
-    """Return a single user row dict or None."""
-    res = supabase.table("users").select("*").eq("username", username).execute()
-    return res.data[0] if res.data else None
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM users WHERE username = %s;", (username,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        cur.close(); conn.close()
 
 
 def get_all_users():
-    """Return list of all user row dicts."""
-    res = supabase.table("users").select("*").execute()
-    return res.data or []
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM users;")
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
 
 
 def get_all_games():
-    """Return list of all game row dicts, ordered by id."""
-    res = supabase.table("games").select("*").order("id").execute()
-    return res.data or []
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM games ORDER BY position ASC;")
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
 
 
 def get_game(gid):
-    """Return a single game row dict by integer id or None."""
-    res = supabase.table("games").select("*").eq("id", gid).execute()
-    return res.data[0] if res.data else None
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM games WHERE id = %s;", (gid,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        cur.close(); conn.close()
 
 
 def get_setting(key, default=""):
-    """Read a value from the settings table."""
-    res = supabase.table("settings").select("value").eq("key", key).execute()
-    return res.data[0]['value'] if res.data else default
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT value FROM settings WHERE key = %s;", (key,))
+        row = cur.fetchone()
+        return row['value'] if row else default
+    finally:
+        cur.close(); conn.close()
 
 
 def set_setting(key, value):
-    """Upsert a key/value pair in the settings table."""
-    supabase.table("settings").upsert({"key": key, "value": value}).execute()
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;",
+            (key, value)
+        )
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
 
 
 def is_admin(username):
@@ -171,24 +150,145 @@ def get_pfp(username):
 
 
 def count_pending_applications():
-    res = supabase.table("applications").select("app_id").eq("status", "pending").execute()
-    return len(res.data) if res.data else 0
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) as cnt FROM applications WHERE status = 'pending';")
+        row = cur.fetchone()
+        return row['cnt'] if row else 0
+    finally:
+        cur.close(); conn.close()
 
 
 def is_banned(username):
-    """Return (bool, ban_dict_or_None)."""
-    res = supabase.table("bans").select("*").eq("username", username).execute()
-    if not res.data:
-        return False, None
-    ban_info = res.data[0]
-    if ban_info.get('permanent', False):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM bans WHERE username = %s;", (username,))
+        row = cur.fetchone()
+        if not row:
+            return False, None
+        ban_info = dict(row)
+        if ban_info.get('permanent', False):
+            return True, ban_info
+        expiry = ban_info.get('expires', 0)
+        if expiry and expiry > 0 and time.time() > expiry:
+            cur.execute("DELETE FROM bans WHERE username = %s;", (username,))
+            conn.commit()
+            return False, None
         return True, ban_info
-    expiry = ban_info.get('expires', 0)
-    if expiry and expiry > 0 and time.time() > expiry:
-        # Ban has expired — remove it
-        supabase.table("bans").delete().eq("username", username).execute()
-        return False, None
-    return True, ban_info
+    finally:
+        cur.close(); conn.close()
+
+
+def move_game_to_position(gid, new_pos):
+    all_games = get_all_games()
+    if len(all_games) <= 1:
+        return
+    game_to_move = next((g for g in all_games if g['id'] == gid), None)
+    if game_to_move is None:
+        return
+    old_pos = game_to_move['position']
+    new_pos = max(0, min(new_pos, len(all_games) - 1))
+    if old_pos == new_pos:
+        return
+    conn = get_db(); cur = conn.cursor()
+    try:
+        if new_pos > old_pos:
+            cur.execute(
+                "UPDATE games SET position = position - 1 WHERE position > %s AND position <= %s;",
+                (old_pos, new_pos)
+            )
+        else:
+            cur.execute(
+                "UPDATE games SET position = position + 1 WHERE position >= %s AND position < %s;",
+                (new_pos, old_pos)
+            )
+        cur.execute("UPDATE games SET position = %s WHERE id = %s;", (new_pos, gid))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+
+# --- Paste Helper Functions ---
+
+def create_paste(creator, title, content, privacy, expires_at=0, password=None):
+    paste_id = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8))
+    if password:
+        password = hash_password(password)
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO pastes (id, creator, title, content, created_at, expires_at, privacy, password, views) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,0);",
+            (paste_id, creator, title, content, time.time(), expires_at, privacy, password)
+        )
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return paste_id
+
+
+def get_paste(paste_id):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM pastes WHERE id = %s;", (paste_id,))
+        row = cur.fetchone()
+        if not row:
+            return None
+        paste = dict(row)
+        if paste.get('expires_at', 0) > 0 and time.time() > paste['expires_at']:
+            cur.execute("DELETE FROM pastes WHERE id = %s;", (paste_id,))
+            conn.commit()
+            return None
+        return paste
+    finally:
+        cur.close(); conn.close()
+
+
+def update_paste(paste_id, title, content, privacy, expires_at=0, password=None):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        if password is not None:
+            cur.execute(
+                "UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s, password=%s WHERE id=%s;",
+                (title, content, privacy, expires_at, hash_password(password) if password else None, paste_id)
+            )
+        else:
+            cur.execute(
+                "UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s WHERE id=%s;",
+                (title, content, privacy, expires_at, paste_id)
+            )
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+
+def delete_paste(paste_id):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM pastes WHERE id = %s;", (paste_id,))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+
+def get_user_pastes(username):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM pastes WHERE creator = %s ORDER BY created_at DESC;", (username,))
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+
+
+def get_recent_pastes(limit=20):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT * FROM pastes WHERE privacy IN ('public','unlisted') ORDER BY created_at DESC LIMIT %s;",
+            (limit,)
+        )
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
 
 
 ### --- CSS (Emerald UI) ---
@@ -264,23 +364,7 @@ body::before {
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    position: relative;
 }
-
-.logo::after {
-    content: '';
-    position: absolute;
-    bottom: -4px;
-    left: 0;
-    width: 100%;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--accent-primary), transparent);
-    transform: scaleX(0);
-    transition: transform 0.3s ease;
-    transform-origin: left;
-}
-
-.logo:hover::after { transform: scaleX(1); }
 
 .user-info {
     display: flex;
@@ -310,8 +394,6 @@ body::before {
     transition: var(--transition);
 }
 
-.user-info:hover .user-avatar { border-color: var(--accent-primary); transform: scale(1.05); }
-
 .username { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 
 .announcement {
@@ -323,22 +405,7 @@ body::before {
     font-weight: 500;
     border-bottom: 1px solid rgba(45, 212, 191, 0.15);
     animation: slideDown 0.4s ease 0.05s both;
-    position: relative;
-    overflow: hidden;
 }
-
-.announcement::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 200%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(45, 212, 191, 0.05), transparent);
-    animation: shimmer 4s infinite;
-}
-
-@keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 
 .layout { display: flex; flex: 1; overflow: hidden; position: relative; z-index: 1; }
 
@@ -353,10 +420,7 @@ body::before {
     height: calc(100vh - var(--header-height));
     position: sticky;
     top: var(--header-height);
-    animation: slideRight 0.4s ease;
 }
-
-@keyframes slideRight { from { transform: translateX(-20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
 .nav-item {
     display: flex;
@@ -383,43 +447,19 @@ body::before {
     height: 8px;
     background-color: #f87171;
     border-radius: 50%;
-    content: '';
 }
 
-.nav-item:hover {
-    background: rgba(45, 212, 191, 0.08);
-    color: var(--text-primary);
-    transform: translateX(4px);
-}
-
+.nav-item:hover { background: rgba(45, 212, 191, 0.08); color: var(--text-primary); transform: translateX(4px); }
 .nav-item:hover i { color: var(--accent-primary); }
-
-.nav-item.active {
-    background: rgba(45, 212, 191, 0.12);
-    color: var(--accent-primary);
-    border-left: 3px solid var(--accent-primary);
-}
-
+.nav-item.active { background: rgba(45, 212, 191, 0.12); color: var(--accent-primary); border-left: 3px solid var(--accent-primary); }
 .nav-item.active i { color: var(--accent-primary); }
 
-.divider {
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--border-light), transparent);
-    margin: 20px 12px;
-}
+.divider { height: 1px; background: linear-gradient(90deg, transparent, var(--border-light), transparent); margin: 20px 12px; }
 
 .logout-item { color: var(--danger); }
 .logout-item:hover { background: rgba(248, 113, 113, 0.1); color: var(--danger); }
-.logout-item:hover i { color: var(--danger); }
 
-.main-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 32px 40px;
-    background: transparent;
-    animation: fadeIn 0.5s ease;
-    margin-left: 0;
-}
+.main-content { flex: 1; overflow-y: auto; padding: 32px 40px; background: transparent; animation: fadeIn 0.5s ease; }
 
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 
@@ -432,128 +472,42 @@ body::before {
     padding: 28px;
     margin-bottom: 24px;
     transition: var(--transition);
-    animation: cardAppear 0.4s ease both;
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
-@keyframes cardAppear { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+.card:hover { border-color: var(--border-accent); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3); transform: translateY(-2px); }
 
-.card:hover {
-    border-color: var(--border-accent);
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-    transform: translateY(-2px);
-}
-
-.welcome-card {
-    text-align: center;
-    max-width: 600px;
-    margin: 0 auto;
-    background: linear-gradient(135deg, rgba(21, 26, 35, 0.9), rgba(12, 15, 21, 0.95));
-    border: 1px solid rgba(45, 212, 191, 0.15);
-}
-
+.welcome-card { text-align: center; max-width: 600px; margin: 0 auto; background: linear-gradient(135deg, rgba(21, 26, 35, 0.9), rgba(12, 15, 21, 0.95)); border: 1px solid rgba(45, 212, 191, 0.15); }
 .welcome-icon { font-size: 64px; margin-bottom: 24px; color: var(--accent-primary); display: inline-block; animation: float 4s ease-in-out infinite; }
-
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
-
-.welcome-title {
-    font-size: 32px;
-    font-weight: 700;
-    margin-bottom: 12px;
-    background: linear-gradient(135deg, #fff, var(--accent-primary));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-}
-
+.welcome-title { font-size: 32px; font-weight: 700; margin-bottom: 12px; background: linear-gradient(135deg, #fff, var(--accent-primary)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .welcome-text { color: var(--text-secondary); line-height: 1.6; font-size: 15px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px; margin-top: 20px; }
 
 .game-card { cursor: pointer; overflow: hidden; padding: 0; background: var(--bg-card); }
-
-.media-preview {
-    width: 100%;
-    height: 160px;
-    object-fit: cover;
-    background: linear-gradient(135deg, #1e293b, #0f172a);
-    transition: var(--transition);
-}
-
+.media-preview { width: 100%; height: 160px; object-fit: cover; background: linear-gradient(135deg, #1e293b, #0f172a); transition: var(--transition); }
 .game-card:hover .media-preview { transform: scale(1.03); }
-
 .media-title { font-size: 16px; font-weight: 600; margin: 16px 0 8px 0; padding: 0 16px; color: var(--text-primary); }
-
 .media-creator { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; padding: 0 16px 16px 16px; }
-
 .manage-link { display: inline-block; margin: 8px 16px 16px 16px; font-size: 13px; color: var(--accent-primary); text-decoration: none; font-weight: 500; transition: var(--transition); }
 .manage-link:hover { text-decoration: underline; opacity: 0.9; }
 
-.form-group { margin-bottom: 20px; animation: slideUp 0.3s ease both; }
-
-@keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
+.form-group { margin-bottom: 20px; }
 label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--text-secondary); }
-
-input, textarea, select {
-    width: 100%;
-    padding: 12px 16px;
-    background: rgba(15, 23, 31, 0.8);
-    border: 1px solid var(--border-light);
-    border-radius: 12px;
-    font-size: 14px;
-    color: var(--text-primary);
-    transition: var(--transition);
-    font-family: inherit;
-}
-
-input:focus, textarea:focus, select:focus {
-    outline: none;
-    border-color: var(--accent-primary);
-    background: rgba(21, 26, 35, 0.9);
-    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.1);
-}
-
+input, textarea, select { width: 100%; padding: 12px 16px; background: rgba(15, 23, 31, 0.8); border: 1px solid var(--border-light); border-radius: 12px; font-size: 14px; color: var(--text-primary); transition: var(--transition); font-family: inherit; }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent-primary); background: rgba(21, 26, 35, 0.9); box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.1); }
 textarea { resize: vertical; min-height: 100px; }
 
-.btn {
-    padding: 10px 20px;
-    border: none;
-    border-radius: 40px;
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: var(--transition);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    text-decoration: none;
-    border: 1px solid transparent;
-}
-
+.btn { padding: 10px 20px; border: none; border-radius: 40px; font-size: 14px; font-weight: 500; cursor: pointer; transition: var(--transition); display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; border: 1px solid transparent; }
 .btn-primary { background: var(--accent-primary); color: #0c0f15; font-weight: 600; }
 .btn-primary:hover { background: var(--accent-secondary); transform: translateY(-2px); box-shadow: 0 8px 20px rgba(45, 212, 191, 0.25); }
 .btn-danger { background: var(--danger); color: white; }
-.btn-danger:hover { background: #ef4444; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(248, 113, 113, 0.25); }
+.btn-danger:hover { background: #ef4444; transform: translateY(-2px); }
 .btn-secondary { background: rgba(255, 255, 255, 0.05); color: var(--text-primary); border: 1px solid var(--border-light); }
 .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); transform: translateY(-2px); }
 .btn-success { background: var(--success); color: #0c0f15; font-weight: 600; }
-.btn-success:hover { background: #22c55e; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(74, 222, 128, 0.25); }
-
-.modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.95); backdrop-filter: blur(16px); cursor: pointer; animation: fadeIn 0.3s ease; }
-.modal-content { margin: auto; display: block; max-width: 90%; max-height: 90%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-.modal-content img { width: auto; height: auto; max-width: 100%; max-height: 90vh; border-radius: 20px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
-.close-modal { position: absolute; top: 20px; right: 35px; color: #fff; font-size: 40px; font-weight: bold; transition: var(--transition); cursor: pointer; z-index: 1001; }
-.close-modal:hover { color: var(--accent-primary); transform: rotate(90deg); }
-
-.profile-container { display: flex; gap: 40px; align-items: center; flex-wrap: wrap; }
-.profile-avatar { width: 140px; height: 140px; border-radius: 50%; object-fit: cover; border: 3px solid var(--border-light); transition: var(--transition); }
-.profile-avatar:hover { border-color: var(--accent-primary); transform: scale(1.02); }
-.profile-name { font-size: 32px; font-weight: 700; margin-bottom: 8px; background: linear-gradient(135deg, #fff, var(--accent-primary)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.profile-display-name { font-size: 18px; color: var(--accent-primary); margin-bottom: 8px; }
-.profile-roblox { color: var(--text-secondary); margin-bottom: 16px; font-size: 15px; }
-.admin-badge { display: inline-block; background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: #0c0f15; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-left: 12px; }
+.btn-success:hover { background: #22c55e; transform: translateY(-2px); }
 
 .table-container { overflow-x: auto; margin-top: 16px; border-radius: 16px; }
 table { width: 100%; border-collapse: collapse; }
@@ -565,49 +519,15 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .status-active { color: var(--success); font-weight: 500; }
 .status-admin { color: var(--accent-primary); font-weight: 500; }
 
-.ban-notice {
-    max-width: 500px;
-    margin: 80px auto;
-    padding: 40px;
-    background: var(--bg-card);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--border-light);
-    border-radius: 32px;
-    text-align: center;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
-}
+.ban-notice { max-width: 500px; margin: 80px auto; padding: 40px; background: var(--bg-card); backdrop-filter: blur(12px); border: 1px solid var(--border-light); border-radius: 32px; text-align: center; }
 .ban-notice i { font-size: 56px; margin-bottom: 20px; color: var(--danger); }
 .ban-notice h1 { font-size: 28px; margin-bottom: 20px; color: var(--danger); }
 .ban-notice p { color: var(--text-secondary); line-height: 1.6; margin-bottom: 8px; }
 .ban-notice hr { border-color: var(--border-light); margin: 24px 0; }
 
-.application-card {
-    background: rgba(30, 41, 59, 0.6);
-    border: 1px solid rgba(45, 212, 191, 0.2);
-    border-radius: 16px;
-    padding: 20px;
-    margin-bottom: 16px;
-    animation: cardAppear 0.4s ease both;
-}
-
-.application-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-light);
-}
-
-.application-info {
-    margin-bottom: 16px;
-}
-
-.application-actions {
-    display: flex;
-    gap: 12px;
-    margin-top: 16px;
-}
+.application-card { background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(45, 212, 191, 0.2); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+.application-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-light); }
+.application-actions { display: flex; gap: 12px; margin-top: 16px; }
 
 h1, h2, h3 { margin-bottom: 20px; font-weight: 600; }
 h2 { font-size: 26px; background: linear-gradient(135deg, #fff, var(--text-secondary)); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
@@ -617,8 +537,11 @@ h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
 .admin-form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .admin-form-row input, .admin-form-row select { flex: 1; min-width: 140px; }
 
-.chat-message { animation: messageAppear 0.3s ease; }
-@keyframes messageAppear { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.profile-container { display: flex; gap: 40px; align-items: center; flex-wrap: wrap; }
+.profile-avatar { width: 140px; height: 140px; border-radius: 50%; object-fit: cover; border: 3px solid var(--border-light); }
+.profile-name { font-size: 32px; font-weight: 700; margin-bottom: 8px; background: linear-gradient(135deg, #fff, var(--accent-primary)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.profile-display-name { font-size: 18px; color: var(--accent-primary); margin-bottom: 8px; }
+.admin-badge { display: inline-block; background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: #0c0f15; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-left: 12px; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--bg-secondary); }
@@ -626,44 +549,15 @@ h3 { font-size: 18px; margin-bottom: 16px; color: var(--text-primary); }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
 
 @media (max-width: 768px) {
-    body { font-size: 16px; }
     :root { --sidebar-width: 80px; --header-height: 75px; }
     .header { padding: 0 18px; }
-    .logo { font-size: 26px; }
-    .user-info { padding: 6px 16px 6px 12px; }
-    .user-avatar { width: 40px; height: 40px; }
-    .username { font-size: 15px; }
     .sidebar { padding: 20px 10px; }
     .nav-item { padding: 14px; justify-content: center; }
     .nav-item i { font-size: 1.5rem; width: auto; }
     .nav-item span { display: none; }
     .main-content { padding: 22px 18px; }
     .card { padding: 22px; border-radius: 26px; }
-    .welcome-title { font-size: 32px; }
-    .welcome-text { font-size: 16px; }
-    .welcome-icon { font-size: 72px; }
     .grid { grid-template-columns: 1fr; gap: 24px; }
-    .media-preview { height: 180px; }
-    .media-title { font-size: 18px; }
-    .media-creator { font-size: 15px; }
-    .btn { padding: 12px 22px; font-size: 15px; }
-    h2 { font-size: 30px; }
-    h3 { font-size: 20px; }
-    input, textarea, select { padding: 14px 18px; font-size: 15px; border-radius: 14px; }
-    label { font-size: 15px; margin-bottom: 7px; }
-    .form-group { margin-bottom: 24px; }
-    .profile-avatar { width: 160px; height: 160px; }
-    .profile-name { font-size: 36px; }
-    .profile-display-name { font-size: 20px; }
-    .profile-roblox { font-size: 16px; }
-    .admin-badge { font-size: 13px; padding: 5px 14px; }
-    .table-container { font-size: 15px; }
-    th, td { padding: 16px 14px; }
-    .ban-notice { padding: 42px 28px; max-width: 90%; }
-    .ban-notice i { font-size: 64px; }
-    .ban-notice h1 { font-size: 32px; }
-    .ban-notice p { font-size: 16px; }
-    .application-card { padding: 16px; }
 }
 """
 
@@ -674,29 +568,11 @@ if (typeof FontAwesome === 'undefined') {
     link.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';
     document.head.appendChild(link);
 }
-const observerOptions = { threshold: 0.1, rootMargin: '0px 0px -50px 0px' };
-const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-        if (entry.isIntersecting) {
-            entry.target.style.opacity = '1';
-            entry.target.style.transform = 'translateY(0)';
-            observer.unobserve(entry.target);
-        }
-    });
-}, observerOptions);
-document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('.card, .game-card, .media-card').forEach(el => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(20px)';
-        el.style.transition = 'opacity 0.5s ease, transform 0.5s ease';
-        observer.observe(el);
-    });
-});
 setInterval(function(){
     fetch('/api/status').then(r => r.json()).then(d => {
-        if(d.banned && d.u !== 'Mega') { window.location.href = '/banned'; }
+        if(d.banned) { window.location.href = '/banned'; }
     });
-}, 3000);
+}, 5000);
 """
 
 
@@ -714,7 +590,6 @@ def security_check():
     if u:
         banned, ban_info = is_banned(u)
         if banned:
-            session['banned'] = True
             if request.endpoint != 'banned_page':
                 return redirect(url_for('banned_page'))
         user_data = get_user(u)
@@ -727,6 +602,7 @@ def security_check():
 
 
 ### --- ROUTES ---
+
 @app.route('/api/status')
 def api_status():
     u = session.get('u', '')
@@ -743,12 +619,10 @@ def banned_page():
     if not banned:
         return redirect(url_for('home'))
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Account Suspended</h1><p><strong>Reason:</strong> {{ ban_info.reason }}</p><p><strong>Duration:</strong> {% if ban_info.permanent %}Permanent{% else %}Until {{ expiry_date }}{% endif %}</p><p><strong>Issued by:</strong> {{ ban_info.issued_by }}</p><p><strong>Date:</strong> {{ issued_date }}</p><hr><p>If you believe this is a mistake, please contact support.</p><a href="/logout" class="btn btn-primary" style="margin-top:24px; display:inline-block;">Return to Login</a></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Account Suspended</h1><p><strong>Reason:</strong> {{ ban_info.reason }}</p><p><strong>Duration:</strong> {% if ban_info.permanent %}Permanent{% else %}Until {{ expiry_date }}{% endif %}</p><p><strong>Issued by:</strong> {{ ban_info.issued_by }}</p><hr><p>If you believe this is a mistake, please contact support.</p><a href="/logout" class="btn btn-primary" style="margin-top:24px; display:inline-block;">Return to Login</a></div></body></html>""",
         css=CSS,
         ban_info=ban_info,
-        expiry_date=datetime.fromtimestamp(ban_info['expires']).strftime('%Y-%m-%d %H:%M:%S') if not ban_info.get('permanent') else 'N/A',
-        issued_date=datetime.fromtimestamp(ban_info.get('issued_at', time.time())).strftime('%Y-%m-%d %H:%M:%S'),
-        live=LIVE_JS,
+        expiry_date=datetime.fromtimestamp(ban_info['expires']).strftime('%Y-%m-%d %H:%M:%S') if not ban_info.get('permanent') and ban_info.get('expires') else 'N/A',
     )
 
 
@@ -757,29 +631,26 @@ def reset_password():
     if 'u' not in session:
         return redirect(url_for('login'))
     username = session['u']
+    error = None
     if request.method == 'POST':
         new_password = request.form.get('new_password', '').strip()
         confirm_password = request.form.get('confirm_password', '').strip()
         if not new_password or len(new_password) < 3:
             error = "Password must be at least 3 characters long."
-            return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, error=error, live=LIVE_JS,
-            )
-        if new_password != confirm_password:
+        elif new_password != confirm_password:
             error = "Passwords do not match."
-            return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Reset Password</h2><p style="color: #ff6b6b; margin-bottom: 20px;">{{ error }}</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, error=error, live=LIVE_JS,
-            )
-        supabase.table("users").update({
-            "p": hash_password(new_password),
-            "must_reset_password": False,
-        }).eq("username", username).execute()
-        return redirect(url_for('home'))
+        else:
+            conn = get_db(); cur = conn.cursor()
+            try:
+                cur.execute("UPDATE users SET p = %s, must_reset_password = FALSE WHERE username = %s;",
+                            (hash_password(new_password), username))
+                conn.commit()
+            finally:
+                cur.close(); conn.close()
+            return redirect(url_for('home'))
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2><p style="color: #9a9aae; margin-bottom: 24px;">Your account was created by an administrator. Please set a secure password.</p><form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div><script>{{ live|safe }}</script></body></html>""",
-        css=CSS, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-key" style="font-size: 48px; color: #fbbf24; margin-bottom: 16px;"></i><h2>Set Your Password</h2>{% if error %}<p style="color:#f87171; margin-bottom:16px;">{{ error }}</p>{% endif %}<form method="post"><div class="form-group"><input type="password" name="new_password" placeholder="New Password" required autofocus></div><div class="form-group"><input type="password" name="confirm_password" placeholder="Confirm Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Set Password</button></form></div></body></html>""",
+        css=CSS, error=error,
     )
 
 
@@ -794,9 +665,14 @@ def get_layout(active):
     ann = get_setting("ann", "Welcome to the site!")
 
     header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
-    tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), ("/chat", "Chat", "fa-comments"), ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
+
+    tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"),
+            ("/pastebin", "Pastebin", "fa-paste"), ("/chat", "Chat", "fa-comments"),
+            ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus-circle")]
+
     if is_user_admin:
         tabs.insert(2, ("/admin", "Admin", "fa-crown"))
+
     sidebar_items = []
     for url, name, icon in tabs:
         active_class = "active" if active == name else ""
@@ -808,7 +684,6 @@ def get_layout(active):
         "header": header,
         "sidebar": sidebar,
         "announcement": announcement,
-        "ann": ann,
         "u": u,
         "live": LIVE_JS,
         "css": CSS,
@@ -823,9 +698,8 @@ def home():
     c = get_layout("Dashboard")
     display_name = get_display_name(c['u'])
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card welcome-card"><div class="welcome-icon"><i class="fas fa-hand-peace"></i></div><h1 class="welcome-title">Welcome back, {{ display_name }}!</h1><p class="welcome-text">Explore games, share media, and connect with the community. Start your journey by checking out the latest games or uploading your own creations.</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
-        **c,
-        display_name=display_name,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card welcome-card"><div class="welcome-icon"><i class="fas fa-hand-peace"></i></div><h1 class="welcome-title">Welcome back, {{ display_name }}!</h1><p class="welcome-text">Explore games, share media, and connect with the community.</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, display_name=display_name,
     )
 
 
@@ -846,10 +720,8 @@ def games():
             'creator_display': get_display_name(game.get('creator', '')),
         })
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game? This cannot be undone.')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h3>No Games Yet</h3><p style="color: #9a9aae; margin-bottom: 20px;">Be the first to create a game!</p><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
-        **c,
-        games=games_list,
-        DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;"><h2><i class="fas fa-gamepad"></i> All Games</h2><a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game</a></div><div class="grid">{% for g in games %}<div class="card game-card" onclick="location.href='/play/{{g.id}}'"><img src="{{g.thumb}}" class="media-preview" onerror="this.src='{{ DEFAULT_GAME_THUMB }}'"><div class="media-title">{{g.title}}</div><div class="media-creator"><i class="fas fa-user"></i> {{g.creator_display}}</div>{% if g.creator == u or is_user_admin %}<div style="display: flex; gap: 8px; padding: 0 16px 16px 16px;"><a href="/edit/{{g.id}}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Edit</a><a href="/delete_game/{{g.id}}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game?')" style="color: #f87171;"><i class="fas fa-trash"></i> Delete</a></div>{% endif %}</div>{% endfor %}</div>{% if not games %}<div class="card" style="text-align:center;"><i class="fas fa-gamepad" style="font-size: 56px; color: var(--accent-primary); margin-bottom: 20px;"></i><h3>No Games Yet</h3><a href="/create" class="btn btn-primary" style="margin-top:12px;"><i class="fas fa-plus"></i> Create Game</a></div>{% endif %}</div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, games=games_list, DEFAULT_GAME_THUMB=DEFAULT_GAME_THUMB,
     )
 
 
@@ -862,7 +734,12 @@ def delete_game(gid):
         return "Game not found", 404
     if game['creator'] != session['u'] and not is_admin(session['u']):
         return redirect(url_for('games'))
-    supabase.table("games").delete().eq("id", gid).execute()
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM games WHERE id = %s;", (gid,))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
     return redirect(url_for('games'))
 
 
@@ -876,17 +753,14 @@ def profile(name):
         return "User not found", 404
     rbx = target.get('rbx')
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-    is_admin_user = target.get('is_admin', False)
-    display_name = target.get('display_name', name)
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card profile-container"><img src="{{ full_avatar }}" class="profile-avatar" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div><div class="profile-name">{{ display_name }}{% if is_admin_user %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="profile-display-name"><i class="fas fa-at"></i> @{{ name }}</div><div class="profile-roblox"><i class="fab fa-roblox"></i> {{ t_rbx }}</div></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card profile-container"><img src="{{ full_avatar }}" class="profile-avatar"><div><div class="profile-name">{{ display_name }}{% if is_admin_user %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="profile-display-name"><i class="fas fa-at"></i> @{{ name }}</div><div style="color: var(--text-secondary);"><i class="fab fa-roblox"></i> {{ t_rbx or 'Unlinked' }}</div></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
         full_avatar=full_avatar,
         t_rbx=target.get('rbx', ''),
         name=name,
-        display_name=display_name,
-        DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC,
-        is_admin_user=is_admin_user,
+        display_name=target.get('display_name', name),
+        is_admin_user=target.get('is_admin', False),
     )
 
 
@@ -895,25 +769,23 @@ def users():
     if 'u' not in session:
         return redirect(url_for('login'))
     c = get_layout("Users")
-    all_users = get_all_users()
+    all_users_list = get_all_users()
     user_list = []
-    for u_row in all_users:
-        name = u_row['username']
-        banned, _ = is_banned(name)
+    for u_row in all_users_list:
+        uname = u_row['username']
+        banned, _ = is_banned(uname)
         rbx = u_row.get('rbx')
         pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
         user_list.append({
-            'name': name,
-            'display_name': u_row.get('display_name', name),
+            'name': uname,
+            'display_name': u_row.get('display_name', uname),
             'pfp': pfp,
             'banned': banned,
             'is_admin': u_row.get('is_admin', False),
         })
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-users"></i> Community</h2><div class="grid">{% for usr in user_list %}<div class="card game-card" onclick="location.href='/profile/{{usr.name}}'"><img src="{{usr.pfp}}" class="media-preview" onerror="this.src='{{ DEFAULT_PROFILE_PIC }}'"><div class="media-title">{{usr.display_name}}{% if usr.is_admin %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="media-creator"><i class="fas fa-at"></i> @{{usr.name}}</div>{% if usr.banned %}<div style="color: #f87171; font-weight: 500;">Suspended</div>{% endif %}</div>{% endfor %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
-        **c,
-        user_list=user_list,
-        DEFAULT_PROFILE_PIC=DEFAULT_PROFILE_PIC,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-users"></i> Community</h2><div class="grid">{% for usr in user_list %}<div class="card game-card" onclick="location.href='/profile/{{usr.name}}'"><img src="{{usr.pfp}}" class="media-preview"><div class="media-title">{{usr.display_name}}{% if usr.is_admin %}<span class="admin-badge"><i class="fas fa-crown"></i> Admin</span>{% endif %}</div><div class="media-creator"><i class="fas fa-at"></i> @{{usr.name}}</div>{% if usr.banned %}<div style="color: #f87171; padding: 0 16px 16px;">Suspended</div>{% endif %}</div>{% endfor %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, user_list=user_list,
     )
 
 
@@ -924,11 +796,16 @@ def link_roblox():
     if request.method == 'POST':
         rbx = request.form.get('rbx_user', '').strip()
         if rbx:
-            supabase.table("users").update({"rbx": rbx}).eq("username", session['u']).execute()
+            conn = get_db(); cur = conn.cursor()
+            try:
+                cur.execute("UPDATE users SET rbx = %s WHERE username = %s;", (rbx, session['u']))
+                conn.commit()
+            finally:
+                cur.close(); conn.close()
             return redirect(url_for('home'))
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div><script>{{ live|safe }}</script></body></html>""",
-        css=CSS, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fab fa-roblox" style="font-size: 56px; color: #00a2ff; margin-bottom: 20px;"></i><h2>Connect Roblox</h2><p style="color: #9a9aae; margin-bottom: 32px;">Enter your Roblox username to continue</p><form method="post"><div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox Username" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Connect</button></form></div></body></html>""",
+        css=CSS,
     )
 
 
@@ -941,38 +818,39 @@ def login():
         banned, ban_info = is_banned(u)
         if banned:
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Suspended</h1><p><strong>Reason:</strong> {{ reason }}</p><a href="/" class="btn btn-primary" style="text-decoration: none;">Return</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, reason=ban_info['reason'], live=LIVE_JS,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="ban-notice"><i class="fas fa-ban"></i><h1>Suspended</h1><p><strong>Reason:</strong> {{ reason }}</p><a href="/" class="btn btn-primary" style="text-decoration: none; margin-top:16px;">Return</a></div></body></html>""",
+                css=CSS, reason=ban_info['reason'],
             )
 
         user_data = get_user(u)
         if user_data:
             stored_password = user_data['p']
-            # Detect if stored password is already a sha256 hex hash
+            matched = False
             if len(stored_password) == 64 and all(c in '0123456789abcdef' for c in stored_password):
-                if stored_password == hash_password(p):
-                    session.permanent = True
-                    session['u'] = u
-                    if user_data.get('must_reset_password', False):
-                        return redirect(url_for('reset_password'))
-                    return redirect(url_for('home'))
+                matched = stored_password == hash_password(p)
             else:
-                # Plain-text legacy password — hash and update
                 if stored_password == p:
-                    supabase.table("users").update({"p": hash_password(p)}).eq("username", u).execute()
-                    session.permanent = True
-                    session['u'] = u
-                    if user_data.get('must_reset_password', False):
-                        return redirect(url_for('reset_password'))
-                    return redirect(url_for('home'))
+                    matched = True
+                    conn = get_db(); cur = conn.cursor()
+                    try:
+                        cur.execute("UPDATE users SET p = %s WHERE username = %s;", (hash_password(p), u))
+                        conn.commit()
+                    finally:
+                        cur.close(); conn.close()
+            if matched:
+                session.permanent = True
+                session['u'] = u
+                if user_data.get('must_reset_password', False):
+                    return redirect(url_for('reset_password'))
+                return redirect(url_for('home'))
 
         return render_template_string(
-            """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""",
-            css=CSS, live=LIVE_JS,
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Login Failed</h2><p style="color:#f87171; margin-bottom: 24px;">Invalid username or password</p><a href="/login" class="btn btn-primary" style="width:100%;">Try Again</a></div></body></html>""",
+            css=CSS,
         )
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-gem" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Welcome</h2><p style="color:#9a9aae; margin-bottom: 32px;">Sign in to your account</p><form method="post"><div class="form-group"><input name="u" placeholder="Username" required></div><div class="form-group"><input type="password" name="p" placeholder="Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button></form><p style="margin-top: 20px;"><a href="/apply" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(124, 184, 255, 0.15); border-radius: 40px; border: 1px solid rgba(124, 184, 255, 0.3);">Apply for Account</a><br><a href="/application_status" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(45, 212, 191, 0.15); border-radius: 40px; border: 1px solid rgba(45, 212, 191, 0.3);">Check Application Status</a></p></div><script>{{ live|safe }}</script></body></html>""",
-        css=CSS, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 420px; margin: 60px auto; text-align: center;"><i class="fas fa-gem" style="font-size: 56px; color: var(--accent-primary); margin-bottom: 20px;"></i><h2>Welcome</h2><p style="color:#9a9aae; margin-bottom: 32px;">Sign in to your account</p><form method="post"><div class="form-group"><input name="u" placeholder="Username" required></div><div class="form-group"><input type="password" name="p" placeholder="Password" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button></form><p style="margin-top: 20px;"><a href="/apply" style="color: var(--accent-primary); text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(45,212,191,0.1); border-radius: 40px; border: 1px solid rgba(45,212,191,0.3);">Apply for Account</a><br><a href="/application_status" style="color: #7cb8ff; text-decoration: none; display: inline-block; margin: 10px 0; padding: 10px 20px; background: rgba(124,184,255,0.1); border-radius: 40px; border: 1px solid rgba(124,184,255,0.3);">Check Application Status</a></p></div></body></html>""",
+        css=CSS,
     )
 
 
@@ -986,50 +864,54 @@ def apply():
 
         if not username or not password or not about or not interests:
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Application Error</h2><p style="color:#f87171; margin-bottom: 20px;">All fields are required. Please fill out all information.</p><a href="/apply" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Error</h2><p style="color:#f87171; margin-bottom: 20px;">All fields are required.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></body></html>""",
+                css=CSS,
             )
 
-        # Check if username already taken
         if get_user(username):
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Username Taken</h2><p style="color:#f87171; margin-bottom: 20px;">This username is already taken. Please choose another one.</p><a href="/apply" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Username Taken</h2><p style="color:#f87171; margin-bottom: 20px;">Please choose another username.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></body></html>""",
+                css=CSS,
             )
 
-        # Check if application already exists for this username
-        existing = supabase.table("applications").select("*").eq("username", username).execute()
-        if existing.data:
-            app_data = existing.data[0]
-            app_id = app_data['app_id']
-            status = app_data.get('status', 'pending')
+        # Check existing application
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute("SELECT * FROM applications WHERE username = %s;", (username,))
+            existing = cur.fetchone()
+        finally:
+            cur.close(); conn.close()
+
+        if existing:
+            existing = dict(existing)
+            status = existing.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: {{ app_id }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS, status=status, status_color=status_color, app_id=app_id,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Application Status</h2><p style="color:{{ status_color }};">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-top:10px;">Application ID: {{ app_id }}</p><a href="/login" class="btn btn-primary" style="margin-top:20px;">Go to Login</a></div></body></html>""",
+                css=CSS, status=status, status_color=status_color, app_id=existing['app_id'],
             )
 
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
-        supabase.table("applications").insert({
-            "app_id": app_id,
-            "username": username,
-            "password_hash": hash_password(password),
-            "about": about,
-            "interests": interests,
-            "timestamp": time.time(),
-            "status": "pending",
-        }).execute()
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute(
+                "INSERT INTO applications (app_id, username, password_hash, about, interests, timestamp, status) VALUES (%s,%s,%s,%s,%s,%s,'pending');",
+                (app_id, username, hash_password(password), about, interests, time.time())
+            )
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
 
         session['last_applied_id'] = app_id
 
         return render_template_string(
-            """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-check-circle" style="font-size: 56px; color: #4ade80; margin-bottom: 20px;"></i><h2>Application Submitted</h2><p style="color:#9a9aae; margin-bottom: 10px;">Your application has been submitted successfully.</p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Password: <strong>{{ password }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">An admin will review it soon. You can check the status using your application ID.</p><p style="color:#fbbf24; margin-bottom: 20px;">This ID has been saved to your browser for easy access.</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Status</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
-            css=CSS, live=LIVE_JS, app_id=app_id, password=password,
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-check-circle" style="font-size: 56px; color: #4ade80; margin-bottom: 20px;"></i><h2>Application Submitted</h2><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">An admin will review your application soon.</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom:10px; text-decoration:none;">Check Status</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div></body></html>""",
+            css=CSS, app_id=app_id,
         )
 
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 500px; margin: 40px auto; text-align: center;"><i class="fas fa-user-plus" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Apply for Account</h2><p style="color:#9a9aae; margin-bottom: 32px;">Fill out the form below to apply for an account</p><form method="post" style="text-align: left;"><div class="form-group"><label>Username</label><input name="username" placeholder="Choose a username" required></div><div class="form-group"><label>Password</label><input type="password" name="password" placeholder="Create a password" required></div><div class="form-group"><label>About You</label><textarea name="about" placeholder="Tell us about yourself" required></textarea></div><div class="form-group"><label>Your Interests</label><textarea name="interests" placeholder="What interests you? What do you enjoy?" required></textarea></div><button type="submit" class="btn btn-primary" style="width:100%;">Submit Application</button></form><p style="margin-top: 20px;"><a href="/login" style="color: #7cb8ff; text-decoration: none;">Already have an account? Sign in</a></p></div><script>{{ live|safe }}</script></body></html>""",
-        css=CSS, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 500px; margin: 40px auto; text-align: center;"><i class="fas fa-user-plus" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Apply for Account</h2><form method="post" style="text-align: left;"><div class="form-group"><label>Username</label><input name="username" placeholder="Choose a username" required></div><div class="form-group"><label>Password</label><input type="password" name="password" placeholder="Create a password" required></div><div class="form-group"><label>About You</label><textarea name="about" placeholder="Tell us about yourself" required></textarea></div><div class="form-group"><label>Your Interests</label><textarea name="interests" placeholder="What interests you?" required></textarea></div><button type="submit" class="btn btn-primary" style="width:100%;">Submit Application</button></form><p style="margin-top: 20px;"><a href="/login" style="color: var(--accent-primary); text-decoration: none;">Already have an account? Sign in</a></p></div></body></html>""",
+        css=CSS,
     )
 
 
@@ -1037,42 +919,49 @@ def apply():
 def application_status():
     if request.method == 'POST':
         app_id = request.form.get('app_id', '').strip()
-        res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
-        if res.data:
-            app_data = res.data[0]
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute("SELECT * FROM applications WHERE app_id = %s;", (app_id,))
+            row = cur.fetchone()
+        finally:
+            cur.close(); conn.close()
+        if row:
+            app_data = dict(row)
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Application Status</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Another Application</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS,
-                status=status, status_color=status_color, app_id=app_id,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Application Status</h2><p style="color:{{ status_color }};">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-top:10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-top:10px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Accepted! You can now log in.{% else %}Your application was denied.{% endif %}</p><a href="/login" class="btn btn-primary" style="margin-top:20px;">Go to Login</a></div></body></html>""",
+                css=CSS, status=status, status_color=status_color,
                 username=app_data.get('username', 'Unknown'),
                 timestamp=datetime.fromtimestamp(app_data.get('timestamp', time.time())).strftime('%Y-%m-%d %H:%M:%S'),
             )
         else:
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-exclamation-triangle" style="font-size: 56px; color: #f87171; margin-bottom: 20px;"></i><h2>Application Not Found</h2><p style="color:#f87171; margin-bottom: 20px;">No application found with that ID. Please check the ID and try again.</p><a href="/application_status" class="btn btn-primary" style="width:100%;">Try Again</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Not Found</h2><p style="color:#f87171; margin-bottom: 20px;">No application found with that ID.</p><a href="/application_status" class="btn btn-primary">Try Again</a></div></body></html>""",
+                css=CSS,
             )
 
     last_app_id = session.get('last_applied_id')
     if last_app_id:
-        res = supabase.table("applications").select("*").eq("app_id", last_app_id).execute()
-        if res.data:
-            app_data = res.data[0]
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute("SELECT * FROM applications WHERE app_id = %s;", (last_app_id,))
+            row = cur.fetchone()
+        finally:
+            cur.close(); conn.close()
+        if row:
+            app_data = dict(row)
             status = app_data.get('status', 'pending')
             status_color = '#4ade80' if status == 'accepted' else ('#f87171' if status == 'denied' else '#fbbf24')
             return render_template_string(
-                """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><i class="fas fa-info-circle" style="font-size: 56px; color: {{ status_color }}; margin-bottom: 20px;"></i><h2>Your Recent Application</h2><p style="color:{{ status_color }}; margin-bottom: 10px;">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Application ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae; margin-bottom: 10px;">Username: <strong>{{ username }}</strong></p><p style="color:#9a9aae; margin-bottom: 20px;">Submitted: {{ timestamp }}</p><p style="color:#9a9aae; margin-bottom: 20px;">{% if status == 'pending' %}Your application is under review.{% elif status == 'accepted' %}Your application has been accepted. You can now log in with your credentials.{% else %}Your application has been denied.{% endif %}</p><a href="/application_status" class="btn btn-secondary" style="width:100%; margin-bottom: 10px;">Check Another Application</a><a href="/login" class="btn btn-primary" style="width:100%;">Go to Login</a></div><script>{{ live|safe }}</script></body></html>""",
-                css=CSS, live=LIVE_JS,
-                status=status, status_color=status_color, app_id=last_app_id,
+                """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 450px; margin: 60px auto; text-align: center;"><h2>Your Recent Application</h2><p style="color:{{ status_color }};">Status: <strong>{{ status|title }}</strong></p><p style="color:#9a9aae; margin-top:10px;">ID: <strong>{{ app_id }}</strong></p><p style="color:#9a9aae;">Username: <strong>{{ username }}</strong></p><a href="/application_status" class="btn btn-secondary" style="margin-top:20px; margin-right:10px; text-decoration:none;">Check Another</a><a href="/login" class="btn btn-primary" style="margin-top:20px;">Go to Login</a></div></body></html>""",
+                css=CSS, status=status, status_color=status_color, app_id=last_app_id,
                 username=app_data.get('username', 'Unknown'),
-                timestamp=datetime.fromtimestamp(app_data.get('timestamp', time.time())).strftime('%Y-%m-%d %H:%M:%S'),
             )
 
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 500px; margin: 40px auto; text-align: center;"><i class="fas fa-search" style="font-size: 56px; color: #7cb8ff; margin-bottom: 20px;"></i><h2>Check Application Status</h2><p style="color:#9a9aae; margin-bottom: 32px;">Enter your application ID to check the status</p><form method="post" style="text-align: left;"><div class="form-group"><label>Application ID</label><input name="app_id" placeholder="Enter your application ID" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Check Status</button></form><p style="margin-top: 20px;"><a href="/login" style="color: #7cb8ff; text-decoration: none;">Back to Login</a></p></div><script>{{ live|safe }}</script></body></html>""",
-        css=CSS, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style></head><body style="justify-content:center; align-items:center;"><div class="card" style="max-width: 500px; margin: 40px auto; text-align: center;"><h2>Check Application Status</h2><form method="post" style="text-align: left;"><div class="form-group"><label>Application ID</label><input name="app_id" placeholder="Enter your application ID" required></div><button type="submit" class="btn btn-primary" style="width:100%;">Check Status</button></form><p style="margin-top: 20px;"><a href="/login" style="color: var(--accent-primary); text-decoration: none;">Back to Login</a></p></div></body></html>""",
+        css=CSS,
     )
 
 
@@ -1092,23 +981,24 @@ def create_edit(gid=None):
             return redirect(url_for('home'))
 
     if request.method == 'POST':
-        new_g = {
-            "title": request.form.get('t'),
-            "creator": u,
-            "thumb": request.form.get('i') or DEFAULT_GAME_THUMB,
-            "code": request.form.get('c'),
-            "plays": g.get('plays', 0) if g else 0,
-            "likes": g.get('likes', 0) if g else 0,
-            "liked_by": g.get('liked_by', []) if g else [],
-        }
-        if gid is not None and g:
-            supabase.table("games").update(new_g).eq("id", gid).execute()
-        else:
-            supabase.table("games").insert(new_g).execute()
+        title = request.form.get('t')
+        thumb = request.form.get('i') or DEFAULT_GAME_THUMB
+        code = request.form.get('c')
+        conn = get_db(); cur = conn.cursor()
+        try:
+            if gid is not None and g:
+                cur.execute("UPDATE games SET title=%s, thumb=%s, code=%s WHERE id=%s;",
+                            (title, thumb, code, gid))
+            else:
+                cur.execute("INSERT INTO games (title, creator, thumb, code, plays, likes, position) VALUES (%s,%s,%s,%s,0,0,0);",
+                            (title, u, thumb, code))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
         return redirect(url_for('games'))
 
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> {% if g %}Edit Game{% else %}Create Game{% endif %}</h2><div class="card"><form method="post"><div class="form-group"><label>Game Title</label><input name="t" value="{{ g.title if g else '' }}" required></div><div class="form-group"><label>Thumbnail URL</label><input name="i" value="{{ g.thumb if g else '' }}" placeholder="https://..."><small style="color:#9a9aae;">Leave empty for default thumbnail</small></div><div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" rows="20">{{ g.code if g else '' }}</textarea><small style="color:#9a9aae;">Paste your game's HTML/CSS/JS code here</small></div><div style="display: flex; gap: 12px; flex-wrap: wrap;"><button type="submit" class="btn btn-primary">Save Game</button><a href="/games" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> {% if g %}Edit Game{% else %}Create Game{% endif %}</h2><div class="card"><form method="post"><div class="form-group"><label>Game Title</label><input name="t" value="{{ g.title if g else '' }}" required></div><div class="form-group"><label>Thumbnail URL</label><input name="i" value="{{ g.thumb if g else '' }}" placeholder="https://..."></div><div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" rows="20">{{ g.code if g else '' }}</textarea></div><div style="display: flex; gap: 12px;"><button type="submit" class="btn btn-primary">Save Game</button><a href="/games" class="btn btn-secondary" style="text-decoration: none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c, g=g,
     )
 
@@ -1122,52 +1012,50 @@ def admin():
 
     if request.method == 'POST':
         action = request.form.get('action')
+        conn = get_db(); cur = conn.cursor()
+        try:
+            if action == 'move_game_to_position':
+                move_game_to_position(int(request.form.get('gid')), int(request.form.get('new_pos')))
 
-        if action == 'create_user':
-            username = request.form.get('new_username', '').strip()
-            if username and not get_user(username):
-                random_password = generate_random_password(8)
-                supabase.table("users").insert({
-                    "username": username,
-                    "p": hash_password(random_password),
-                    "rbx": None,
-                    "must_reset_password": True,
-                    "display_name": username,
-                    "avatar_file": None,
-                    "is_admin": False,
-                }).execute()
-                session['last_created_password'] = random_password
-                session['last_created_user'] = username
-            return redirect(url_for('admin'))
+            elif action == 'create_user':
+                username = request.form.get('new_username', '').strip()
+                if username and not get_user(username):
+                    random_password = generate_random_password(8)
+                    cur.execute(
+                        "INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin) VALUES (%s,%s,NULL,TRUE,%s,FALSE);",
+                        (username, hash_password(random_password), username)
+                    )
+                    conn.commit()
+                    session['last_created_password'] = random_password
+                    session['last_created_user'] = username
 
-        elif action == 'update_display_name':
-            username = request.form.get('display_name_user', '').strip()
-            new_display_name = request.form.get('new_display_name', '').strip()
-            if username and new_display_name and get_user(username):
-                supabase.table("users").update({"display_name": new_display_name}).eq("username", username).execute()
-                session['display_name_updated'] = username
-            return redirect(url_for('admin'))
+            elif action == 'update_display_name':
+                username = request.form.get('display_name_user', '').strip()
+                new_dn = request.form.get('new_display_name', '').strip()
+                if username and new_dn:
+                    cur.execute("UPDATE users SET display_name = %s WHERE username = %s;", (new_dn, username))
+                    conn.commit()
+                    session['display_name_updated'] = username
 
-        elif action == 'add_admin':
-            username = request.form.get('admin_username', '').strip()
-            if username and get_user(username):
-                supabase.table("users").update({"is_admin": True}).eq("username", username).execute()
-                session['admin_added'] = username
-            return redirect(url_for('admin'))
+            elif action == 'add_admin':
+                username = request.form.get('admin_username', '').strip()
+                if username:
+                    cur.execute("UPDATE users SET is_admin = TRUE WHERE username = %s;", (username,))
+                    conn.commit()
+                    session['admin_added'] = username
 
-        elif action == 'remove_admin':
-            username = request.form.get('remove_admin_username', '').strip()
-            if username and get_user(username):
-                supabase.table("users").update({"is_admin": False}).eq("username", username).execute()
-                session['admin_removed'] = username
-            return redirect(url_for('admin'))
+            elif action == 'remove_admin':
+                username = request.form.get('remove_admin_username', '').strip()
+                if username:
+                    cur.execute("UPDATE users SET is_admin = FALSE WHERE username = %s;", (username,))
+                    conn.commit()
+                    session['admin_removed'] = username
 
-        elif action == 'ban':
-            username = request.form.get('ban_user')
-            reason = request.form.get('ban_reason')
-            duration = request.form.get('ban_duration')
-            duration_value = int(request.form.get('ban_duration_value', 0))
-            if username and get_user(username):
+            elif action == 'ban':
+                username = request.form.get('ban_user')
+                reason = request.form.get('ban_reason')
+                duration = request.form.get('ban_duration')
+                duration_value = int(request.form.get('ban_duration_value', 0))
                 expires = 0
                 permanent = False
                 if duration == 'permanent':
@@ -1178,58 +1066,48 @@ def admin():
                     expires = time.time() + (duration_value * 86400)
                 elif duration == 'weeks':
                     expires = time.time() + (duration_value * 604800)
-                supabase.table("bans").upsert({
-                    "username": username,
-                    "reason": reason,
-                    "permanent": permanent,
-                    "expires": expires,
-                    "issued_by": u,
-                    "issued_at": time.time(),
-                }).execute()
-            return redirect(url_for('admin'))
+                cur.execute(
+                    "INSERT INTO bans (username, reason, permanent, expires, issued_by, issued_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (username) DO UPDATE SET reason=EXCLUDED.reason, permanent=EXCLUDED.permanent, expires=EXCLUDED.expires, issued_by=EXCLUDED.issued_by, issued_at=EXCLUDED.issued_at;",
+                    (username, reason, permanent, expires, u, time.time())
+                )
+                conn.commit()
 
-        elif action == 'unban':
-            username = request.form.get('unban_user')
-            if username:
-                supabase.table("bans").delete().eq("username", username).execute()
-            return redirect(url_for('admin'))
+            elif action == 'unban':
+                username = request.form.get('unban_user')
+                if username:
+                    cur.execute("DELETE FROM bans WHERE username = %s;", (username,))
+                    conn.commit()
 
-        elif action == 'accept_application':
-            app_id = request.form.get('app_id')
-            res = supabase.table("applications").select("*").eq("app_id", app_id).execute()
-            if res.data:
-                app_data = res.data[0]
-                username = app_data['username']
-                # Create user account
-                supabase.table("users").insert({
-                    "username": username,
-                    "p": app_data['password_hash'],
-                    "rbx": None,
-                    "must_reset_password": False,
-                    "display_name": username,
-                    "avatar_file": None,
-                    "is_admin": False,
-                }).execute()
-                # Update application status
-                supabase.table("applications").update({
-                    "status": "accepted",
-                    "processed_by": u,
-                    "processed_at": time.time(),
-                }).eq("app_id", app_id).execute()
-            return redirect(url_for('admin'))
+            elif action == 'accept_application':
+                app_id = request.form.get('app_id')
+                cur.execute("SELECT * FROM applications WHERE app_id = %s;", (app_id,))
+                app_data = cur.fetchone()
+                if app_data:
+                    app_data = dict(app_data)
+                    cur.execute(
+                        "INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin) VALUES (%s,%s,NULL,FALSE,%s,FALSE) ON CONFLICT DO NOTHING;",
+                        (app_data['username'], app_data['password_hash'], app_data['username'])
+                    )
+                    cur.execute(
+                        "UPDATE applications SET status='accepted', processed_by=%s, processed_at=%s WHERE app_id=%s;",
+                        (u, time.time(), app_id)
+                    )
+                    conn.commit()
 
-        elif action == 'deny_application':
-            app_id = request.form.get('app_id')
-            supabase.table("applications").update({
-                "status": "denied",
-                "processed_by": u,
-                "processed_at": time.time(),
-            }).eq("app_id", app_id).execute()
-            return redirect(url_for('admin'))
+            elif action == 'deny_application':
+                app_id = request.form.get('app_id')
+                cur.execute(
+                    "UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
+                    (u, time.time(), app_id)
+                )
+                conn.commit()
 
-        elif 'a' in request.form:
-            set_setting("ann", request.form.get('a', ''))
-            return redirect(url_for('admin'))
+            elif 'a' in request.form:
+                set_setting("ann", request.form.get('a', ''))
+
+        finally:
+            cur.close(); conn.close()
+        return redirect(url_for('admin'))
 
     last_password = session.pop('last_created_password', None)
     last_user = session.pop('last_created_user', None)
@@ -1237,9 +1115,9 @@ def admin():
     admin_removed = session.pop('admin_removed', None)
     display_name_updated = session.pop('display_name_updated', None)
 
-    all_users = get_all_users()
+    all_users_list = get_all_users()
     users_list = []
-    for u_row in all_users:
+    for u_row in all_users_list:
         name = u_row['username']
         banned, _ = is_banned(name)
         users_list.append({
@@ -1250,14 +1128,19 @@ def admin():
             'is_admin': u_row.get('is_admin', False),
         })
 
-    current_admins = [u_row['username'] for u_row in all_users if u_row.get('is_admin', False)]
+    current_admins = [u_row['username'] for u_row in all_users_list if u_row.get('is_admin', False)]
 
-    apps_res = supabase.table("applications").select("*").order("timestamp").execute()
-    all_apps = apps_res.data or []
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM applications ORDER BY timestamp ASC;")
+        all_apps = [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+
     pending_apps = []
     processed_apps = []
     for app_data in all_apps:
-        app_entry = {
+        entry = {
             'app_id': app_data['app_id'],
             'username': app_data['username'],
             'about': app_data['about'],
@@ -1266,14 +1149,30 @@ def admin():
             'timestamp': datetime.fromtimestamp(app_data['timestamp']).strftime('%Y-%m-%d %H:%M:%S'),
         }
         if app_data.get('status') in ['accepted', 'denied']:
-            processed_apps.append(app_entry)
+            processed_apps.append(entry)
         else:
-            pending_apps.append(app_entry)
+            pending_apps.append(entry)
 
     ann = get_setting("ann", "Welcome to the site!")
+    all_games = get_all_games()
 
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2><div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-success">Create Account</button></form></div>{% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3><i class="fas fa-check-circle"></i> User Created</h3><p><strong>{{ last_user }}</strong></p><p>Password: <code style="background: #1a1a24; padding: 4px 8px; border-radius: 8px;">{{ last_password }}</code></p><p style="color: #fbbf24; margin-top: 8px;">⚠️ User must reset password on first login.</p></div>{% endif %}{% if display_name_updated %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-edit"></i> Display Name Updated</h3><p><strong>{{ display_name_updated }}</strong>'s display name has been updated.</p></div>{% endif %}{% if admin_added %}<div class="card" style="border: 1px solid #7cb8ff;"><h3><i class="fas fa-user-shield"></i> Admin Added</h3><p><strong>{{ admin_added }}</strong> is now an administrator.</p></div>{% endif %}{% if admin_removed %}<div class="card" style="border: 1px solid #ff6b6b;"><h3><i class="fas fa-user-minus"></i> Admin Removed</h3><p><strong>{{ admin_removed }}</strong> is no longer an administrator.</p></div>{% endif %}<div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><div class="admin-form-group"><input type="text" name="display_name_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-pen"></i> Update Display Name</button></form></div><div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display: flex; gap: 20px; flex-wrap: wrap;"><form method="post" style="flex: 1;"><input type="hidden" name="action" value="add_admin"><div class="admin-form-group"><input type="text" name="admin_username" placeholder="Username to add as admin" required style="width: 100%;"></div><button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Admin</button></form><form method="post" style="flex: 1;"><input type="hidden" name="action" value="remove_admin"><div class="admin-form-group"><input type="text" name="remove_admin_username" placeholder="Username to remove from admin" required style="width: 100%;"></div><button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top: 16px;"><strong>Current Admins:</strong><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">{% for adm in current_admins %}<span style="background: rgba(124, 184, 255, 0.15); padding: 4px 12px; border-radius: 20px;"><i class="fas fa-crown" style="color: #7cb8ff;"></i> {{ adm }}</span>{% endfor %}</div></div>{% endif %}</div><div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><div class="admin-form-group"><input type="text" name="a" value="{{ ann }}" placeholder="Announcement text" style="width: 100%;"></div><button type="submit" class="btn btn-primary">Update Announcement</button></form></div><div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required style="width: 100%;"></div><div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required style="width: 100%;"></div><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban User</button></div></form></div><div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required style="width: 100%;"></div><button type="submit" class="btn btn-primary">Unban User</button></form></div><div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="margin: 0; color: #fbbf24;">{{ app.username }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div><div class="application-actions"><form method="post" style="display: inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display: inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No pending applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background: rgba(50, 30, 40, 0.6);"><div class="application-header"><h4 style="margin: 0; color: #{{ '4ade80' if app.status == 'accepted' else 'f87171' }};">{{ app.username }} - {{ app.status|title }}</h4><span style="color: #94a3b8; font-size: 0.9em;">ID: {{ app.app_id }} | Applied: {{ app.timestamp }}</span></div><div class="application-info"><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p></div></div>{% endfor %}{% else %}<p style="color: #94a3b8; text-align: center; padding: 20px;">No processed applications</p>{% endif %}</div><div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color: #fbbf24;">Reset Required</span>{% else %}<span style="color: #3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-crown"></i> Admin Panel</h2>
+        <div class="card"><h3><i class="fas fa-user-plus"></i> Create User</h3><form method="post"><input type="hidden" name="action" value="create_user"><input type="text" name="new_username" placeholder="Username" required style="width:100%; margin-bottom:12px;"><button type="submit" class="btn btn-success">Create Account</button></form></div>
+        {% if last_password and last_user %}<div class="card" style="border: 1px solid #3fb950;"><h3>User Created</h3><p><strong>{{ last_user }}</strong> — Password: <code style="background:#1a1a24; padding:4px 8px; border-radius:8px;">{{ last_password }}</code></p><p style="color:#fbbf24; margin-top:8px;">User must reset password on first login.</p></div>{% endif %}
+        {% if display_name_updated %}<div class="card"><p>Display name updated for <strong>{{ display_name_updated }}</strong>.</p></div>{% endif %}
+        {% if admin_added %}<div class="card"><p><strong>{{ admin_added }}</strong> is now an admin.</p></div>{% endif %}
+        {% if admin_removed %}<div class="card"><p><strong>{{ admin_removed }}</strong> is no longer an admin.</p></div>{% endif %}
+        <div class="card"><h3><i class="fas fa-user-edit"></i> Update Display Name</h3><form method="post"><input type="hidden" name="action" value="update_display_name"><input type="text" name="display_name_user" placeholder="Username" required style="width:100%; margin-bottom:8px;"><input type="text" name="new_display_name" placeholder="New Display Name" required style="width:100%; margin-bottom:12px;"><button type="submit" class="btn btn-primary">Update</button></form></div>
+        <div class="card"><h3><i class="fas fa-user-shield"></i> Manage Admins</h3><div style="display:flex; gap:20px; flex-wrap:wrap;"><form method="post" style="flex:1;"><input type="hidden" name="action" value="add_admin"><input type="text" name="admin_username" placeholder="Add admin" required style="width:100%; margin-bottom:8px;"><button type="submit" class="btn btn-primary">Add Admin</button></form><form method="post" style="flex:1;"><input type="hidden" name="action" value="remove_admin"><input type="text" name="remove_admin_username" placeholder="Remove admin" required style="width:100%; margin-bottom:8px;"><button type="submit" class="btn btn-danger">Remove Admin</button></form></div>{% if current_admins %}<div style="margin-top:16px;"><strong>Current Admins:</strong> {% for adm in current_admins %}<span style="background:rgba(45,212,191,0.15); padding:4px 12px; border-radius:20px; margin:4px; display:inline-block;">{{ adm }}</span>{% endfor %}</div>{% endif %}</div>
+        <div class="card"><h3><i class="fas fa-bullhorn"></i> Announcement</h3><form method="post"><input type="text" name="a" value="{{ ann }}" placeholder="Announcement text" style="width:100%; margin-bottom:12px;"><button type="submit" class="btn btn-primary">Update</button></form></div>
+        <div class="card"><h3><i class="fas fa-gavel"></i> Ban User</h3><form method="post"><input type="hidden" name="action" value="ban"><input type="text" name="ban_user" placeholder="Username" required style="width:100%; margin-bottom:8px;"><input type="text" name="ban_reason" placeholder="Reason" required style="width:100%; margin-bottom:8px;"><div class="admin-form-row"><select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select><input type="number" name="ban_duration_value" placeholder="Duration" value="1"><button type="submit" class="btn btn-danger">Ban</button></div></form></div>
+        <div class="card"><h3><i class="fas fa-unlock-alt"></i> Unban User</h3><form method="post"><input type="hidden" name="action" value="unban"><input type="text" name="unban_user" placeholder="Username" required style="width:100%; margin-bottom:12px;"><button type="submit" class="btn btn-primary">Unban</button></form></div>
+        <div class="card"><h3><i class="fas fa-user-check"></i> Pending Applications</h3>{% if pending_apps %}{% for app in pending_apps %}<div class="application-card"><div class="application-header"><h4 style="color:#fbbf24;">{{ app.username }}</h4><span style="color:#94a3b8; font-size:0.9em;">{{ app.app_id }} | {{ app.timestamp }}</span></div><p><strong>About:</strong> {{ app.about }}</p><p><strong>Interests:</strong> {{ app.interests }}</p><div class="application-actions"><form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-success">Accept</button></form><form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{{ app.app_id }}"><button type="submit" class="btn btn-danger" onclick="return confirm('Deny this application?')">Deny</button></form></div></div>{% endfor %}{% else %}<p style="color:#94a3b8; text-align:center; padding:20px;">No pending applications</p>{% endif %}</div>
+        <div class="card"><h3><i class="fas fa-history"></i> Processed Applications</h3>{% if processed_apps %}{% for app in processed_apps %}<div class="application-card" style="background:rgba(50,30,40,0.6);"><div class="application-header"><h4 style="color:{{ '#4ade80' if app.status == 'accepted' else '#f87171' }};">{{ app.username }} — {{ app.status|title }}</h4></div><p><strong>About:</strong> {{ app.about }}</p></div>{% endfor %}{% else %}<p style="color:#94a3b8; text-align:center; padding:20px;">No processed applications</p>{% endif %}</div>
+        <div class="card"><h3><i class="fas fa-list"></i> User List</h3><div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{% for user in users_list %}<tr><td><strong>@{{user.name}}</strong></td><td>{{user.display_name}}</td><td>{% if user.banned %}<span class="status-banned">Banned</span>{% else %}<span class="status-active">Active</span>{% endif %}</td><td>{% if user.is_admin %}<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>{% else %}—{% endif %}</td><td>{% if user.must_reset %}<span style="color:#fbbf24;">Reset Required</span>{% else %}<span style="color:#3fb950;">Set</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
+        <div class="card"><h3><i class="fas fa-gamepad"></i> Reorder Games</h3><div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th></tr></thead><tbody>{% for game in all_games %}<tr><td>{{ game.title }}</td><td>{{ game.creator }}</td><td>{{ game.position }}</td><td><form method="post" style="display:inline;"><input type="hidden" name="action" value="move_game_to_position"><input type="hidden" name="gid" value="{{ game.id }}"><input type="number" name="new_pos" value="{{ game.position }}" min="0" style="width:70px; padding:6px;"><button type="submit" class="btn btn-primary" style="padding:6px 14px;">Move</button></form></td></tr>{% endfor %}</tbody></table></div></div>
+        </div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
         users_list=users_list,
         last_password=last_password,
@@ -1284,6 +1183,8 @@ def admin():
         current_admins=current_admins,
         pending_apps=pending_apps,
         processed_apps=processed_apps,
+        all_games=all_games,
+        ann=ann,
     )
 
 
@@ -1292,11 +1193,15 @@ def play(gid):
     game = get_game(gid)
     if not game:
         return "Game not found", 404
-    # Increment play count
-    supabase.table("games").update({"plays": game.get('plays', 0) + 1}).eq("id", gid).execute()
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("UPDATE games SET plays = plays + 1 WHERE id = %s;", (gid,))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);animation:slideInUp 0.5s ease;}.game-title{font-size:16px;font-weight:600;color:#ffffff;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;font-weight:500;transition:all 0.3s ease;text-decoration:none;}.back-btn:hover{background:rgba(255,255,255,0.15);transform:scale(1.05);text-decoration:none;}@keyframes slideInUp{from{opacity:0;transform:translateY(-30px);}to{opacity:1;transform:translateY(0);}}#game-frame{width:100%;height:100vh;border:none;background:#0f0f13;}</style></head><body><div class="game-bar"><span class="game-title"><i class="fas fa-gamepad" style="margin-right:8px;"></i>{{ game.title }}</span><button class="back-btn" onclick="location.href='/games'"><i class="fas fa-arrow-left"></i> Exit Game</button></div><iframe id="game-frame" srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="margin-top:55px;height:calc(100vh - 55px);"></iframe><script>{{ live|safe }}</script></body></html>""",
-        game=game, live=LIVE_JS,
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0f0f13;}.game-bar{position:fixed;top:0;left:0;right:0;background:rgba(18,18,24,0.98);backdrop-filter:blur(12px);padding:14px 28px;display:flex;justify-content:space-between;align-items:center;z-index:100;border-bottom:1px solid rgba(255,255,255,0.06);}.game-title{font-size:16px;font-weight:600;color:#ffffff;font-family:sans-serif;}.back-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);padding:8px 20px;border-radius:40px;color:white;cursor:pointer;font-size:14px;text-decoration:none;}</style></head><body><div class="game-bar"><span class="game-title">{{ game.title }}</span><a href="/games" class="back-btn">← Exit Game</a></div><iframe srcdoc='{{ game.code|e }}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="width:100%; margin-top:55px; height:calc(100vh - 55px); border:none;"></iframe></body></html>""",
+        game=game,
     )
 
 
@@ -1306,7 +1211,7 @@ def chat():
         return redirect(url_for('login'))
     c = get_layout("Chat")
     return render_template_string(
-        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-comments"></i> Chat</h2><div class="card" style="max-width: 600px; margin: 0 auto; text-align: center;"><i class="fas fa-comment-slash" style="font-size: 64px; color: #fbbf24; margin-bottom: 20px;"></i><h3>Chat Disabled</h3><p style="color: #9a9aae; margin-bottom: 20px;">The chat feature has been temporarily disabled due to database resets causing loss of chat history. We're working on a more stable solution.</p><p style="color: #f87171; font-style: italic;">Last reset: May 3, 2026</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-comments"></i> Chat</h2><div class="card" style="max-width: 600px; margin: 0 auto; text-align: center;"><i class="fas fa-comment-slash" style="font-size: 64px; color: #fbbf24; margin-bottom: 20px;"></i><h3>Chat Disabled</h3><p style="color: #9a9aae; margin-bottom: 20px;">The chat feature has been temporarily disabled.</p></div></div></div><script>{{ live|safe }}</script></body></html>""",
         **c,
     )
 
@@ -1315,37 +1220,13 @@ def chat():
 def api_messages():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
-    since_timestamp = request.args.get('since', type=str)
-    res = supabase.table("messages").select("*").order("id").execute()
-    all_messages = res.data or []
-
-    if since_timestamp:
-        try:
-            since_time = datetime.strptime(since_timestamp, "%Y-%m-%d %H:%M:%S")
-            new_messages = []
-            for msg in all_messages:
-                msg_time = datetime.strptime(msg['timestamp'], "%Y-%m-%d %H:%M:%S")
-                if msg_time > since_time:
-                    msg_with_info = dict(msg)
-                    msg_with_info['display_name'] = get_display_name(msg['user'])
-                    msg_with_info['pfp'] = get_pfp(msg['user'])
-                    new_messages.append(msg_with_info)
-        except ValueError:
-            new_messages = [
-                {**m, 'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user'])}
-                for m in all_messages
-            ]
-    else:
-        new_messages = [
-            {**m, 'display_name': get_display_name(m['user']), 'pfp': get_pfp(m['user'])}
-            for m in all_messages
-        ]
-
-    last_timestamp = since_timestamp
-    if new_messages:
-        timestamps = [datetime.strptime(m['timestamp'], "%Y-%m-%d %H:%M:%S") for m in new_messages]
-        last_timestamp = max(timestamps).strftime("%Y-%m-%d %H:%M:%S")
-    return jsonify({'new_messages': new_messages, 'last_timestamp': last_timestamp})
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute('SELECT * FROM messages ORDER BY id DESC LIMIT 50;')
+        msgs = [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+    return jsonify(msgs[::-1])
 
 
 @app.route('/send_message', methods=['POST'])
@@ -1355,24 +1236,188 @@ def send_message():
     message_text = request.form.get('message', '').strip()
     if not message_text:
         return redirect(url_for('chat'))
+    conn = get_db(); cur = conn.cursor()
     try:
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        # Keep only last 100 messages: fetch count, delete oldest if needed
-        count_res = supabase.table("messages").select("id", count="exact").execute()
-        total = count_res.count or 0
-        if total >= 100:
-            oldest_res = supabase.table("messages").select("id").order("id").limit(total - 99).execute()
-            if oldest_res.data:
-                ids_to_delete = [row['id'] for row in oldest_res.data]
-                supabase.table("messages").delete().in_("id", ids_to_delete).execute()
-        supabase.table("messages").insert({
-            "user": session['u'],
-            "text": message_text,
-            "timestamp": timestamp,
-        }).execute()
-    except Exception as e:
-        print(f"Error saving message: {e}")
+        cur.execute('INSERT INTO messages ("user", text, timestamp) VALUES (%s, %s, %s);',
+                    (session['u'], message_text, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
     return redirect(url_for('chat'))
+
+
+# --- Pastebin Routes ---
+
+@app.route('/pastebin')
+def pastebin():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+
+    user_pastes = get_user_pastes(u)
+    formatted_user_pastes = []
+    for paste in user_pastes:
+        formatted_user_pastes.append({
+            'id': paste['id'],
+            'title': paste['title'] or 'Untitled',
+            'created_at': datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M'),
+            'privacy': paste['privacy'],
+            'views': paste['views'],
+        })
+
+    recent_pastes = get_recent_pastes()
+    formatted_recent_pastes = []
+    for paste in recent_pastes:
+        if paste['creator'] == u:
+            continue
+        formatted_recent_pastes.append({
+            'id': paste['id'],
+            'title': paste['title'] or 'Untitled',
+            'creator': paste['creator'],
+            'creator_display': get_display_name(paste['creator']),
+            'created_at': datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M'),
+            'privacy': paste['privacy'],
+            'views': paste['views'],
+        })
+
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;"><h2><i class="fas fa-paste"></i> Pastebin</h2><a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste</a></div><div class="card"><h3><i class="fas fa-user"></i> Your Pastes</h3>{% if user_pastes %}<div class="table-container"><table><thead><tr><th>Title</th><th>ID</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>{% for paste in user_pastes %}<tr><td>{{ paste.title }}</td><td><code>{{ paste.id }}</code></td><td>{{ paste.created_at }}</td><td>{% if paste.privacy == 'public' %}<span style="color:var(--success);">Public</span>{% elif paste.privacy == 'unlisted' %}<span style="color:var(--warning);">Unlisted</span>{% else %}<span style="color:var(--accent-primary);">Private</span>{% endif %}</td><td>{{ paste.views }}</td><td><a href="/paste/{{ paste.id }}" class="manage-link">View</a> | <a href="/paste/{{ paste.id }}/edit" class="manage-link">Edit</a> | <a href="/paste/{{ paste.id }}/delete" class="manage-link" style="color:var(--danger);" onclick="return confirm('Delete?')">Delete</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p style="color:var(--text-secondary); text-align:center; padding:20px;">No pastes yet.</p>{% endif %}</div><div class="card"><h3><i class="fas fa-globe"></i> Recent Public Pastes</h3>{% if recent_pastes %}<div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>{% for paste in recent_pastes %}<tr><td>{{ paste.title }}</td><td>{{ paste.creator_display }}</td><td>{{ paste.created_at }}</td><td>{{ paste.views }}</td><td><a href="/paste/{{ paste.id }}" class="manage-link">View</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p style="color:var(--text-secondary); text-align:center; padding:20px;">No public pastes.</p>{% endif %}</div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c,
+        user_pastes=formatted_user_pastes,
+        recent_pastes=formatted_recent_pastes,
+    )
+
+
+@app.route('/pastebin/create', methods=['GET', 'POST'])
+def create_paste_route():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+
+    if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        content = request.form.get('content', '')
+        privacy = request.form.get('privacy', 'public')
+        expires_option = request.form.get('expires', 'never')
+        password = request.form.get('password', '').strip()
+        expires_at = 0
+        now = time.time()
+        if expires_option == '10m': expires_at = now + 600
+        elif expires_option == '1h': expires_at = now + 3600
+        elif expires_option == '1d': expires_at = now + 86400
+        elif expires_option == '1w': expires_at = now + 604800
+        paste_id = create_paste(
+            creator=session['u'], title=title, content=content, privacy=privacy,
+            expires_at=expires_at, password=password if privacy == 'private' else None
+        )
+        return redirect(url_for('view_paste', paste_id=paste_id))
+
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.code-editor{font-family:monospace;width:100%;height:400px;padding:16px;background:rgba(15,23,31,0.8);border:1px solid var(--border-light);border-radius:12px;resize:vertical;color:var(--text-primary);}</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-plus-circle"></i> Create New Paste</h2><div class="card"><form method="post"><div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Enter a title"></div><div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Enter your code or text..." required></textarea></div><div class="form-group"><label>Privacy</label><select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'"><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private (password)</option></select></div><div class="form-group" id="pwf" style="display:none;"><label>Password</label><input type="password" name="password" placeholder="Enter a password"></div><div class="form-group"><label>Expiration</label><select name="expires"><option value="never">Never</option><option value="10m">10 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option></select></div><div style="display:flex; gap:12px;"><button type="submit" class="btn btn-primary">Create Paste</button><a href="/pastebin" class="btn btn-secondary" style="text-decoration:none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c,
+    )
+
+
+@app.route('/paste/<paste_id>')
+def view_paste(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+
+    paste = get_paste(paste_id)
+    if not paste:
+        return render_template_string(
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card" style="text-align:center;"><h2>Paste Not Found</h2><p style="color:var(--text-secondary);">This paste doesn't exist or has expired.</p><a href="/pastebin" class="btn btn-primary" style="margin-top:20px;">Back to Pastebin</a></div></div></div></body></html>""",
+            **c,
+        )
+
+    if paste['privacy'] == 'private' and paste['creator'] != u:
+        return render_template_string(
+            """<!DOCTYPE html><html><head><meta charset="UTF-8"><style>{{ css }}</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><div class="card" style="text-align:center;"><h2>Private Paste</h2><p style="color:var(--text-secondary);">This paste is private.</p><a href="/pastebin" class="btn btn-primary" style="margin-top:20px;">Back</a></div></div></div></body></html>""",
+            **c,
+        )
+
+    if paste['creator'] != u:
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute("UPDATE pastes SET views = views + 1 WHERE id = %s;", (paste_id,))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
+        paste['views'] += 1
+
+    created_at = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M:%S')
+    expires_at = 'Never'
+    if paste.get('expires_at', 0) and paste['expires_at'] > 0:
+        expires_at = datetime.fromtimestamp(paste['expires_at']).strftime('%Y-%m-%d %H:%M:%S')
+
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.paste-content{font-family:monospace;white-space:pre-wrap;word-break:break-word;line-height:1.5;}</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-paste"></i> {{ paste.title or 'Untitled Paste' }}</h2><div class="card"><div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:16px;"><span style="color:var(--text-secondary);">Created: {{ created_at }} | Expires: {{ expires_at }} | Views: {{ paste.views }}</span><span>Privacy: {% if paste.privacy == 'public' %}<span style="color:var(--success);">Public</span>{% elif paste.privacy == 'unlisted' %}<span style="color:var(--warning);">Unlisted</span>{% else %}<span style="color:var(--accent-primary);">Private</span>{% endif %}</span></div><div class="paste-content">{{ paste.content }}</div><div style="display:flex; gap:12px; margin-top:20px; flex-wrap:wrap;">{% if paste.creator == u %}<a href="/paste/{{ paste.id }}/edit" class="btn btn-primary"><i class="fas fa-edit"></i> Edit</a><a href="/paste/{{ paste.id }}/delete" class="btn btn-danger" onclick="return confirm('Delete?')"><i class="fas fa-trash"></i> Delete</a>{% endif %}<a href="/paste/{{ paste.id }}/raw" class="btn btn-secondary" target="_blank"><i class="fas fa-code"></i> Raw</a></div></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, paste=paste, created_at=created_at, expires_at=expires_at,
+    )
+
+
+@app.route('/paste/<paste_id>/edit', methods=['GET', 'POST'])
+def edit_paste(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    c = get_layout("Pastebin")
+    u = c['u']
+    paste = get_paste(paste_id)
+    if not paste or paste['creator'] != u:
+        return redirect(url_for('pastebin'))
+
+    if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        content = request.form.get('content', '')
+        privacy = request.form.get('privacy', 'public')
+        expires_option = request.form.get('expires', 'never')
+        password = request.form.get('password', '').strip()
+        expires_at = 0
+        now = time.time()
+        if expires_option == '10m': expires_at = now + 600
+        elif expires_option == '1h': expires_at = now + 3600
+        elif expires_option == '1d': expires_at = now + 86400
+        elif expires_option == '1w': expires_at = now + 604800
+        update_paste(paste_id, title, content, privacy, expires_at, password if privacy == 'private' else None)
+        return redirect(url_for('view_paste', paste_id=paste_id))
+
+    expires_option = 'never'
+    if paste.get('expires_at', 0) > 0:
+        diff = paste['expires_at'] - time.time()
+        if diff <= 600: expires_option = '10m'
+        elif diff <= 3600: expires_option = '1h'
+        elif diff <= 86400: expires_option = '1d'
+        else: expires_option = '1w'
+
+    return render_template_string(
+        """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>{{ css }}</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>.code-editor{font-family:monospace;width:100%;height:400px;padding:16px;background:rgba(15,23,31,0.8);border:1px solid var(--border-light);border-radius:12px;resize:vertical;color:var(--text-primary);}</style></head><body>{{ header|safe }}{{ announcement|safe }}<div class="layout">{{ sidebar|safe }}<div class="main-content"><h2><i class="fas fa-edit"></i> Edit Paste</h2><div class="card"><form method="post"><div class="form-group"><label>Title</label><input name="title" value="{{ paste.title or '' }}" placeholder="Enter a title"></div><div class="form-group"><label>Content</label><textarea name="content" class="code-editor" required>{{ paste.content }}</textarea></div><div class="form-group"><label>Privacy</label><select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'"><option value="public" {% if paste.privacy=='public' %}selected{% endif %}>Public</option><option value="unlisted" {% if paste.privacy=='unlisted' %}selected{% endif %}>Unlisted</option><option value="private" {% if paste.privacy=='private' %}selected{% endif %}>Private</option></select></div><div class="form-group" id="pwf" style="display:{% if paste.privacy=='private' %}block{% else %}none{% endif %};"><label>Password</label><input type="password" name="password" placeholder="New password"></div><div class="form-group"><label>Expiration</label><select name="expires"><option value="never" {% if expires_option=='never' %}selected{% endif %}>Never</option><option value="10m" {% if expires_option=='10m' %}selected{% endif %}>10 minutes</option><option value="1h" {% if expires_option=='1h' %}selected{% endif %}>1 hour</option><option value="1d" {% if expires_option=='1d' %}selected{% endif %}>1 day</option><option value="1w" {% if expires_option=='1w' %}selected{% endif %}>1 week</option></select></div><div style="display:flex; gap:12px;"><button type="submit" class="btn btn-primary">Save Changes</button><a href="/paste/{{ paste.id }}" class="btn btn-secondary" style="text-decoration:none;">Cancel</a></div></form></div></div></div><script>{{ live|safe }}</script></body></html>""",
+        **c, paste=paste, expires_option=expires_option,
+    )
+
+
+@app.route('/paste/<paste_id>/delete')
+def delete_paste_route(paste_id):
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    paste = get_paste(paste_id)
+    if paste and paste['creator'] == session['u']:
+        delete_paste(paste_id)
+    return redirect(url_for('pastebin'))
+
+
+@app.route('/paste/<paste_id>/raw')
+def raw_paste(paste_id):
+    if 'u' not in session:
+        return "Unauthorized", 401
+    paste = get_paste(paste_id)
+    if not paste:
+        return "Paste not found", 404
+    if paste['privacy'] == 'private' and paste['creator'] != session['u']:
+        return "Unauthorized", 401
+    return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
 
 @app.route('/logout')
@@ -1381,32 +1426,12 @@ def logout():
     return redirect(url_for('login'))
 
 
+application = app
+
+
 if __name__ == '__main__':
-    # Ensure the default Mega admin account exists
-    mega = get_user("Mega")
-    if not mega:
-        supabase.table("users").insert({
-            "username": "Mega",
-            "p": hash_password("defaultpass"),
-            "rbx": "Megamonster8312",
-            "must_reset_password": True,
-            "display_name": "Mega",
-            "avatar_file": None,
-            "is_admin": True,
-        }).execute()
-        print("📌 Mega created as default admin")
-    elif not mega.get('is_admin'):
-        supabase.table("users").update({"is_admin": True}).eq("username", "Mega").execute()
-        print("📌 Mega promoted to admin")
-    else:
-        print("📌 Mega already exists as admin")
-
-    # Ensure default announcement exists
-    if not get_setting("ann"):
-        set_setting("ann", "Welcome to the site!")
-
     import sys
     debug_mode = '--debug' in sys.argv
     port = int(os.environ.get("PORT", 3000))
-    print(f"🚀 Starting server on port {port} (debug={debug_mode})...")
+    print(f"Starting on port {port}...")
     app.run(debug=debug_mode, port=port, host='0.0.0.0')
