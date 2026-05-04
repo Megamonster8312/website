@@ -1,7 +1,6 @@
 import os
 import time
 import secrets
-import hashlib
 from datetime import timedelta
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -21,9 +20,6 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 def get_db():
     return psycopg2.connect(NEON_DATABASE_URL, cursor_factory=RealDictCursor)
 
-def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
-
 def get_user(username):
     conn = get_db()
     cur = conn.cursor()
@@ -32,7 +28,6 @@ def get_user(username):
         user = cur.fetchone()
         return dict(user) if user else None
     except Exception as e:
-        print(f"Database Error: {e}")
         return None
     finally:
         cur.close()
@@ -53,8 +48,10 @@ body { margin: 0; font-family: 'Inter', sans-serif; background: var(--bg); color
 h2 { margin-bottom: 24px; font-weight: 600; }
 .form-group { margin-bottom: 20px; }
 label { display: block; margin-bottom: 8px; color: var(--text-dim); font-size: 14px; }
-input { width: 100%; padding: 12px 16px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 12px; color: white; }
-.btn { width: 100%; padding: 14px; border: none; border-radius: 12px; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; }
+input { width: 100%; padding: 12px 16px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 12px; color: white; border: 1px solid var(--glass-border); }
+input:focus { outline: none; border-color: var(--accent); }
+.btn { width: 100%; padding: 14px; border: none; border-radius: 12px; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; transition: 0.2s; }
+.btn:hover { opacity: 0.8; transform: translateY(-1px); }
 a { color: var(--accent); text-decoration: none; font-size: 14px; }
 """
 
@@ -66,7 +63,7 @@ def home():
         return redirect(url_for('login'))
     return render_template_string("""
     <!DOCTYPE html><html><head><style>{{css}}</style></head>
-    <body><div class="glass-card"><h2>Welcome, {{user}}</h2><p>Your account is now active.</p><br><a href="/logout" class="btn" style="display:block; text-align:center;">Logout</a></div></body></html>
+    <body><div class="glass-card"><h2>Welcome, {{user}}</h2><p>Account status: Active.</p><br><a href="/logout" class="btn" style="display:block; text-align:center;">Logout</a></div></body></html>
     """, css=CSS, user=session['u'])
 
 @app.route('/apply', methods=['GET', 'POST'])
@@ -84,18 +81,16 @@ def apply():
         conn = get_db()
         cur = conn.cursor()
         try:
-            # We add null/default values for all common columns to prevent 500 errors
-            # if your database table requires these fields.
+            # Storing password as plain text
             cur.execute("""
-                INSERT INTO users (username, p, is_admin, must_reset_password, display_name, rbx, avatar_file)
-                VALUES (%s, %s, %s, %s, %s, %s, %s);
-            """, (username, hash_password(password), False, False, username, None, None))
+                INSERT INTO users (username, p, is_admin, must_reset_password, display_name)
+                VALUES (%s, %s, %s, %s, %s);
+            """, (username, password, False, False, username))
             
-            # Application log
             cur.execute("""
                 INSERT INTO applications (app_id, username, password_hash, about, interests, timestamp, status)
                 VALUES (%s, %s, %s, %s, %s, %s, %s);
-            """, (f"AUTO_{int(time.time())}", username, hash_password(password), "Auto-accepted", "Auto-accepted", time.time(), 'accepted'))
+            """, (f"AUTO_{int(time.time())}", username, password, "Auto-accepted", "Auto-accepted", time.time(), 'accepted'))
             
             conn.commit()
             session.permanent = True
@@ -103,7 +98,7 @@ def apply():
             return redirect(url_for('home'))
         except Exception as e:
             conn.rollback()
-            return f"Database Error: {str(e)}", 500
+            return f"Error: {str(e)}", 500
         finally:
             cur.close()
             conn.close()
@@ -124,11 +119,11 @@ def login():
         p = request.form.get('p', '').strip()
         user_data = get_user(u)
 
-        if user_data:
-            if user_data['p'] == hash_password(p) or user_data['p'] == p:
-                session.permanent = True
-                session['u'] = u
-                return redirect(url_for('home'))
+        # Plain text comparison
+        if user_data and user_data['p'] == p:
+            session.permanent = True
+            session['u'] = u
+            return redirect(url_for('home'))
         return "Invalid credentials", 401
 
     return render_template_string("""
