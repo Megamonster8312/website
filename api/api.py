@@ -20,7 +20,6 @@ if not SUPABASE_URL:
 if not SUPABASE_KEY:
     raise RuntimeError("Missing required environment variable: SUPABASE_KEY")
 
-# Initialize Supabase client
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 app = Flask(__name__)
@@ -916,7 +915,7 @@ def get_layout(active):
     pending_count = count_pending_applications()
     ann = get_setting("ann", "Welcome to the site!")
 
-    header = f'<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href=\'/profile/{u}\'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'
+    header = f'''<div class="header"><div class="logo">✦ Nexus</div><div class="user-info" onclick="location.href='/profile/{u}'"><img src="{pfp}" class="user-avatar"><span class="username">{display_name}</span><i class="fas fa-chevron-down" style="font-size: 12px; color: #8b8b9e;"></i></div></div>'''
     
     # Updated tabs to include Pastebin
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"), 
@@ -930,7 +929,7 @@ def get_layout(active):
         active_class = "active" if active == name else ""
         red_dot = '<span class="pending-dot"></span>' if name == "Admin" and pending_count > 0 else ''
         sidebar_items.append(f'<a href="{url}" class="nav-item {active_class}"><i class="fas {icon}"></i><span>{name}</span>{red_dot}</a>')
-    sidebar = f'<div class="sidebar">{" ".join(sidebar_items)}<div class="divider"></div><a href="/logout" class="nav-item logout-item"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a></div>'
+    sidebar = f'''<div class="sidebar">{" ".join(sidebar_items)}<div class="divider"></div><a href="/logout" class="nav-item logout-item"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a></div>'''
     announcement = f'<div class="announcement"><i class="fas fa-bullhorn"></i> {ann or "All systems operational"}</div>'
     return {
         "header": header,
