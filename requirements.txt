@@ -1,8 +1,4 @@
-flask
-werkzeug
+Flask
 supabase
-postgrest
-python-dotenv
 requests
-python-dateutil
-gunicorn
+Werkzeug
