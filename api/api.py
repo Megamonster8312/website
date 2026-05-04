@@ -31,6 +31,9 @@ def get_user(username):
         cur.execute("SELECT * FROM users WHERE username = %s;", (username,))
         user = cur.fetchone()
         return dict(user) if user else None
+    except Exception as e:
+        print(f"Database Error: {e}")
+        return None
     finally:
         cur.close()
         conn.close()
@@ -45,59 +48,13 @@ CSS = """
     --text: #f1f5f9;
     --text-dim: #94a3b8;
 }
-
-body {
-    margin: 0;
-    font-family: 'Inter', sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 100vh;
-}
-
-.glass-card {
-    background: var(--glass);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--glass-border);
-    border-radius: 24px;
-    padding: 40px;
-    width: 100%;
-    max-width: 400px;
-    box-shadow: 0 20px 40px rgba(0,0,0,0.4);
-}
-
-h2 { margin-bottom: 24px; font-weight: 600; letter-spacing: -0.5px; }
+body { margin: 0; font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+.glass-card { background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: 24px; padding: 40px; width: 100%; max-width: 400px; }
+h2 { margin-bottom: 24px; font-weight: 600; }
 .form-group { margin-bottom: 20px; }
 label { display: block; margin-bottom: 8px; color: var(--text-dim); font-size: 14px; }
-
-input {
-    width: 100%;
-    padding: 12px 16px;
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid var(--glass-border);
-    border-radius: 12px;
-    color: white;
-    transition: all 0.2s;
-}
-
-input:focus { outline: none; border-color: var(--accent); }
-
-.btn {
-    width: 100%;
-    padding: 14px;
-    border: none;
-    border-radius: 12px;
-    background: var(--accent);
-    color: #000;
-    font-weight: 600;
-    cursor: pointer;
-    transition: transform 0.2s;
-}
-
-.btn:hover { transform: translateY(-2px); opacity: 0.9; }
+input { width: 100%; padding: 12px 16px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 12px; color: white; }
+.btn { width: 100%; padding: 14px; border: none; border-radius: 12px; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; }
 a { color: var(--accent); text-decoration: none; font-size: 14px; }
 """
 
@@ -107,20 +64,9 @@ a { color: var(--accent); text-decoration: none; font-size: 14px; }
 def home():
     if 'u' not in session:
         return redirect(url_for('login'))
-    
     return render_template_string("""
-    <!DOCTYPE html>
-    <html>
-    <head><style>{{css}}</style></head>
-    <body>
-        <div class="glass-card">
-            <h2>Welcome, {{user}}</h2>
-            <p style="color: var(--text-dim);">Your account is active. Access granted.</p>
-            <br>
-            <a href="/logout" class="btn" style="display:block; text-align:center;">Logout</a>
-        </div>
-    </body>
-    </html>
+    <!DOCTYPE html><html><head><style>{{css}}</style></head>
+    <body><div class="glass-card"><h2>Welcome, {{user}}</h2><p>Your account is now active.</p><br><a href="/logout" class="btn" style="display:block; text-align:center;">Logout</a></div></body></html>
     """, css=CSS, user=session['u'])
 
 @app.route('/apply', methods=['GET', 'POST'])
@@ -138,47 +84,37 @@ def apply():
         conn = get_db()
         cur = conn.cursor()
         try:
-            # Auto-accept: Insert directly into users table
+            # We add null/default values for all common columns to prevent 500 errors
+            # if your database table requires these fields.
             cur.execute("""
-                INSERT INTO users (username, p, is_admin, must_reset_password)
-                VALUES (%s, %s, %s, %s);
-            """, (username, hash_password(password), False, False))
+                INSERT INTO users (username, p, is_admin, must_reset_password, display_name, rbx, avatar_file)
+                VALUES (%s, %s, %s, %s, %s, %s, %s);
+            """, (username, hash_password(password), False, False, username, None, None))
             
-            # Record in applications for history
+            # Application log
             cur.execute("""
-                INSERT INTO applications (app_id, username, status, timestamp)
-                VALUES (%s, %s, %s, %s);
-            """, (f"AUTO_{int(time.time())}", username, 'accepted', time.time()))
+                INSERT INTO applications (app_id, username, password_hash, about, interests, timestamp, status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s);
+            """, (f"AUTO_{int(time.time())}", username, hash_password(password), "Auto-accepted", "Auto-accepted", time.time(), 'accepted'))
             
             conn.commit()
+            session.permanent = True
             session['u'] = username
             return redirect(url_for('home'))
+        except Exception as e:
+            conn.rollback()
+            return f"Database Error: {str(e)}", 500
         finally:
             cur.close()
             conn.close()
 
     return render_template_string("""
-    <!DOCTYPE html>
-    <html>
-    <head><style>{{css}}</style></head>
-    <body>
-        <div class="glass-card">
-            <h2>Sign Up</h2>
-            <form method="post">
-                <div class="form-group">
-                    <label>Username</label>
-                    <input name="u" required>
-                </div>
-                <div class="form-group">
-                    <label>Password</label>
-                    <input type="password" name="p" required>
-                </div>
-                <button type="submit" class="btn">Create Account</button>
-            </form>
-            <p style="margin-top:16px; text-align:center;"><a href="/login">Back to Login</a></p>
-        </div>
-    </body>
-    </html>
+    <!DOCTYPE html><html><head><style>{{css}}</style></head>
+    <body><div class="glass-card"><h2>Sign Up</h2><form method="post">
+    <div class="form-group"><label>Username</label><input name="u" required></div>
+    <div class="form-group"><label>Password</label><input type="password" name="p" required></div>
+    <button type="submit" class="btn">Create Account</button></form>
+    <p style="text-align:center; margin-top:15px;"><a href="/login">Back to Login</a></p></div></body></html>
     """, css=CSS)
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -188,42 +124,25 @@ def login():
         p = request.form.get('p', '').strip()
         user_data = get_user(u)
 
-        if user_data and user_data['p'] == hash_password(p):
-            session.permanent = True
-            session['u'] = u
-            return redirect(url_for('home'))
+        if user_data:
+            if user_data['p'] == hash_password(p) or user_data['p'] == p:
+                session.permanent = True
+                session['u'] = u
+                return redirect(url_for('home'))
         return "Invalid credentials", 401
 
     return render_template_string("""
-    <!DOCTYPE html>
-    <html>
-    <head><style>{{css}}</style></head>
-    <body>
-        <div class="glass-card">
-            <h2>Login</h2>
-            <form method="post">
-                <div class="form-group">
-                    <label>Username</label>
-                    <input name="u" required>
-                </div>
-                <div class="form-group">
-                    <label>Password</label>
-                    <input type="password" name="p" required>
-                </div>
-                <button type="submit" class="btn">Login</button>
-            </form>
-            <p style="margin-top:16px; text-align:center;"><a href="/apply">No account? Sign up</a></p>
-        </div>
-    </body>
-    </html>
+    <!DOCTYPE html><html><head><style>{{css}}</style></head>
+    <body><div class="glass-card"><h2>Login</h2><form method="post">
+    <div class="form-group"><label>Username</label><input name="u" required></div>
+    <div class="form-group"><label>Password</label><input type="password" name="p" required></div>
+    <button type="submit" class="btn">Login</button></form>
+    <p style="text-align:center; margin-top:15px;"><a href="/apply">No account? Sign up</a></p></div></body></html>
     """, css=CSS)
 
 @app.route('/logout')
 def logout():
     session.clear()
     return redirect(url_for('login'))
-
-if __name__ == '__main__':
-    app.run(debug=True)
 
 application = app
