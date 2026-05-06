@@ -510,7 +510,7 @@ body::before {
 .main-content {
     flex: 1;
     overflow-y: auto;
-    padding: 28px 32px 60px 32px;   /* increased bottom padding from 28px to 60px */
+    padding: 28px 32px 60px 32px;   /* increased bottom padding */
     background: var(--bg-primary);
     animation: fadeIn 0.3s ease;
 }
@@ -694,7 +694,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 
 .profile-avatar:hover { border-color: var(--accent-dim); }
 
-/* The online-indicator is now removed from the HTML, no need for these styles */
+/* online-indicator removed from HTML, no need for these styles, kept for possible future use */
 .online-indicator {
     position: absolute;
     bottom: 4px;
@@ -747,7 +747,9 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .nav-item { padding: 10px; justify-content: center; }
     .nav-item i { width: auto; font-size: 16px; }
     .nav-item span { display: none; }
-    .main-content { padding: 20px 16px; }
+    .main-content { 
+        padding: 20px 16px 60px 16px;   /* increased bottom padding for mobile */
+    }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
 }
@@ -1065,7 +1067,6 @@ def users():
 
 
 # --- rest of the routes are unchanged ---
-# (unchanged routes for link_roblox, login, reset_password, banned, apply, application_status, create/edit, play, chat, messages, pastebin, admin, logout)
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
