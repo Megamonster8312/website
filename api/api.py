@@ -1051,11 +1051,12 @@ def users():
         last_online_ts = u_row.get('last_online')
         is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
         online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        # FIX: removed duplicate @; fa-at icon already renders an @
+        # FIX: removed duplicate @; added Roblox line with logo
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
             <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
             <div class="media-creator"><i class="fas fa-at"></i> {uname}</div>
+            <div class="media-creator" style="padding-top:0; padding-bottom:0;"><i class="fab fa-roblox"></i> {rbx if rbx else "Unlinked"}</div>
             {ban_tag}
         </div>'''
     content = f'''
