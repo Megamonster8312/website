@@ -748,7 +748,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .nav-item i { width: auto; font-size: 16px; }
     .nav-item span { display: none; }
     .main-content { 
-        padding: 20px 16px 60px 16px;   /* increased bottom padding for mobile */
+        padding: 20px 16px 100px 16px;   /* increased bottom padding for mobile */
     }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
