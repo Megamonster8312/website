@@ -510,7 +510,7 @@ body::before {
 .main-content {
     flex: 1;
     overflow-y: auto;
-    padding: 28px 32px 100px 32px;   /* increased bottom padding */
+    padding: 28px 32px 80px 32px;   /* increased bottom padding to avoid clipping */
     background: var(--bg-primary);
     animation: fadeIn 0.3s ease;
 }
@@ -694,7 +694,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 
 .profile-avatar:hover { border-color: var(--accent-dim); }
 
-/* online-indicator removed from HTML, no need for these styles, kept for possible future use */
+/* online-indicator removed from HTML, these styles are kept but unused */
 .online-indicator {
     position: absolute;
     bottom: 4px;
@@ -748,7 +748,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .nav-item i { width: auto; font-size: 16px; }
     .nav-item span { display: none; }
     .main-content { 
-        padding: 20px 16px 100px 16px;   /* increased bottom padding for mobile */
+        padding: 20px 16px 80px 16px;   /* increased bottom padding for mobile */
     }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
@@ -1052,11 +1052,11 @@ def users():
         last_online_ts = u_row.get('last_online')
         is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
         online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        # Fixed: removed duplicate @, added (R): for Roblox
+        # Fixed: removed duplicate @, added (R): for Roblox, set padding-bottom:2px to reduce gap
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
             <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
-            <div class="media-creator"><i class="fas fa-at"></i> {uname}</div>
+            <div class="media-creator" style="padding-bottom:2px;"><i class="fas fa-at"></i> {uname}</div>
             <div class="media-creator" style="padding-top:0; padding-bottom:0;"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
             {ban_tag}
         </div>'''
