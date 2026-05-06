@@ -160,6 +160,32 @@ def is_banned(username):
     finally:
         cur.close(); conn.close()
 
+def update_last_online(username):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("UPDATE users SET last_online = %s WHERE username = %s;", (time.time(), username))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+def format_last_online(ts):
+    if not ts:
+        return "Never"
+    diff = time.time() - float(ts)
+    if diff < 60:
+        return "Just now"
+    elif diff < 3600:
+        m = int(diff // 60)
+        return f"{m} minute{'s' if m != 1 else ''} ago"
+    elif diff < 86400:
+        h = int(diff // 3600)
+        return f"{h} hour{'s' if h != 1 else ''} ago"
+    elif diff < 604800:
+        d = int(diff // 86400)
+        return f"{d} day{'s' if d != 1 else ''} ago"
+    else:
+        return datetime.fromtimestamp(float(ts)).strftime('%Y-%m-%d')
+
 def move_game_to_position(gid, new_pos):
     all_games = get_all_games()
     if len(all_games) <= 1:
@@ -302,7 +328,6 @@ body {
     line-height: 1.5;
 }
 
-/* Subtle noise texture overlay */
 body::before {
     content: '';
     position: fixed;
@@ -313,7 +338,6 @@ body::before {
     opacity: 0.4;
 }
 
-/* ---- HEADER ---- */
 .header {
     background: #0d0d0d;
     border-bottom: 1px solid var(--border);
@@ -334,31 +358,38 @@ body::before {
 }
 
 .logo {
-    font-size: 18px;
-    font-weight: 800;
-    color: var(--text-primary);
-    letter-spacing: -0.5px;
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.logo span {
-    color: var(--accent-dim);
-    font-weight: 300;
-}
-
 .logo-dot {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     background: var(--text-primary);
     border-radius: 50%;
-    animation: pulse 2s ease infinite;
+    animation: pulse 2.5s ease infinite;
+}
+
+.logo-dot-2 {
+    width: 5px;
+    height: 5px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    animation: pulse 2.5s ease infinite 0.4s;
+}
+
+.logo-dot-3 {
+    width: 3px;
+    height: 3px;
+    background: var(--border-hover);
+    border-radius: 50%;
+    animation: pulse 2.5s ease infinite 0.8s;
 }
 
 @keyframes pulse {
     0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.4; transform: scale(0.8); }
+    50% { opacity: 0.3; transform: scale(0.7); }
 }
 
 .user-info {
@@ -388,37 +419,22 @@ body::before {
     border: 1px solid var(--border-hover);
 }
 
-.username {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-primary);
-}
+.username { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 
-/* ---- ANNOUNCEMENT ---- */
 .announcement {
     background: #0d0d0d;
     color: var(--text-secondary);
     text-align: center;
     padding: 8px;
     font-size: 12px;
-    font-weight: 400;
     border-bottom: 1px solid var(--border);
     letter-spacing: 0.3px;
-    animation: slideDown 0.3s ease 0.05s both;
 }
 
-.announcement i { margin-right: 6px; color: var(--accent-dim); }
+.announcement i { margin-right: 6px; color: var(--text-muted); }
 
-/* ---- LAYOUT ---- */
-.layout {
-    display: flex;
-    flex: 1;
-    overflow: hidden;
-    position: relative;
-    z-index: 1;
-}
+.layout { display: flex; flex: 1; overflow: hidden; position: relative; z-index: 1; }
 
-/* ---- SIDEBAR ---- */
 .sidebar {
     width: var(--sidebar-width);
     background: #0d0d0d;
@@ -463,25 +479,15 @@ body::before {
     position: relative;
 }
 
-.nav-item i {
-    width: 16px;
-    font-size: 13px;
-    text-align: center;
-    transition: var(--transition);
-}
+.nav-item i { width: 16px; font-size: 13px; text-align: center; transition: var(--transition); }
 
-.nav-item:hover {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-}
+.nav-item:hover { background: var(--bg-secondary); color: var(--text-primary); }
 
 .nav-item.active {
     background: var(--bg-secondary);
     color: var(--text-primary);
     border-left: 2px solid var(--text-primary);
 }
-
-.nav-item.active i { color: var(--text-primary); }
 
 .pending-dot {
     position: absolute;
@@ -494,21 +500,13 @@ body::before {
     animation: blink 1.5s ease infinite;
 }
 
-@keyframes blink {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-}
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
 
-.divider {
-    height: 1px;
-    background: var(--border);
-    margin: 16px 0;
-}
+.divider { height: 1px; background: var(--border); margin: 16px 0; }
 
 .logout-item { color: var(--danger); }
-.logout-item:hover { background: rgba(224, 85, 85, 0.08); color: var(--danger); }
+.logout-item:hover { background: rgba(224,85,85,0.08); color: var(--danger); }
 
-/* ---- MAIN CONTENT ---- */
 .main-content {
     flex: 1;
     overflow-y: auto;
@@ -522,7 +520,6 @@ body::before {
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* ---- CARDS ---- */
 .card {
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -539,11 +536,7 @@ body::before {
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.card:hover {
-    border-color: var(--border-hover);
-    background: var(--bg-card-hover);
-    box-shadow: var(--shadow-lg);
-}
+.card:hover { border-color: var(--border-hover); background: var(--bg-card-hover); box-shadow: var(--shadow-lg); }
 
 .page-title {
     font-size: 20px;
@@ -558,14 +551,11 @@ body::before {
 
 .page-title i { color: var(--accent-dim); font-size: 18px; }
 
-/* ---- WELCOME ---- */
 .welcome-card {
     text-align: center;
     max-width: 560px;
     margin: 40px auto;
     padding: 48px 40px;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
 }
 
 .welcome-icon {
@@ -576,34 +566,13 @@ body::before {
     animation: float 4s ease-in-out infinite;
 }
 
-@keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-8px); }
-}
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 
-.welcome-title {
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--text-primary);
-    margin-bottom: 10px;
-    letter-spacing: -0.5px;
-}
+.welcome-title { font-size: 26px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px; letter-spacing: -0.5px; }
+.welcome-text { color: var(--text-secondary); font-size: 14px; line-height: 1.7; }
 
-.welcome-text {
-    color: var(--text-secondary);
-    font-size: 14px;
-    line-height: 1.7;
-}
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
 
-/* ---- GRID ---- */
-.grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 16px;
-    margin-top: 16px;
-}
-
-/* ---- GAME CARDS ---- */
 .game-card {
     cursor: pointer;
     overflow: hidden;
@@ -614,63 +583,16 @@ body::before {
     transition: var(--transition);
 }
 
-.game-card:hover {
-    border-color: var(--border-hover);
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-lg);
-    background: var(--bg-card-hover);
-}
+.game-card:hover { border-color: var(--border-hover); transform: translateY(-3px); box-shadow: var(--shadow-lg); background: var(--bg-card-hover); }
 
-.media-preview {
-    width: 100%;
-    height: 148px;
-    object-fit: cover;
-    background: var(--bg-secondary);
-    transition: var(--transition);
-}
-
-.game-card:hover .media-preview { opacity: 0.9; }
-
-.media-title {
-    font-size: 14px;
-    font-weight: 600;
-    margin: 12px 14px 4px 14px;
-    color: var(--text-primary);
-}
-
-.media-creator {
-    font-size: 12px;
-    color: var(--text-secondary);
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 14px 14px 14px;
-}
-
-.manage-link {
-    display: inline-block;
-    margin: 4px 14px 12px 14px;
-    font-size: 12px;
-    color: var(--text-secondary);
-    text-decoration: none;
-    font-weight: 500;
-    transition: var(--transition);
-}
-
+.media-preview { width: 100%; height: 148px; object-fit: cover; background: var(--bg-secondary); transition: var(--transition); }
+.media-title { font-size: 14px; font-weight: 600; margin: 12px 14px 4px 14px; color: var(--text-primary); }
+.media-creator { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; padding: 0 14px 14px 14px; }
+.manage-link { display: inline-block; margin: 4px 14px 12px 14px; font-size: 12px; color: var(--text-secondary); text-decoration: none; font-weight: 500; transition: var(--transition); }
 .manage-link:hover { color: var(--text-primary); }
 
-/* ---- FORMS ---- */
 .form-group { margin-bottom: 16px; }
-
-label {
-    display: block;
-    margin-bottom: 5px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
+label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
 
 input, textarea, select {
     width: 100%;
@@ -692,10 +614,8 @@ input:focus, textarea:focus, select:focus {
 }
 
 textarea { resize: vertical; min-height: 90px; }
-
 select option { background: var(--bg-secondary); }
 
-/* ---- BUTTONS ---- */
 .btn {
     padding: 9px 18px;
     border: 1px solid transparent;
@@ -713,79 +633,21 @@ select option { background: var(--bg-secondary); }
     letter-spacing: 0.2px;
 }
 
-.btn-primary {
-    background: var(--text-primary);
-    color: var(--bg-primary);
-    border-color: var(--text-primary);
-}
+.btn-primary { background: var(--text-primary); color: var(--bg-primary); border-color: var(--text-primary); }
+.btn-primary:hover { background: #cccccc; border-color: #cccccc; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,255,255,0.1); }
+.btn-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+.btn-danger:hover { background: var(--danger); color: white; transform: translateY(-1px); }
+.btn-secondary { background: transparent; color: var(--text-secondary); border-color: var(--border); }
+.btn-secondary:hover { background: var(--bg-secondary); color: var(--text-primary); border-color: var(--border-hover); transform: translateY(-1px); }
+.btn-success { background: transparent; color: var(--success); border-color: var(--success); }
+.btn-success:hover { background: var(--success); color: white; transform: translateY(-1px); }
+.btn-ghost { background: transparent; color: var(--text-muted); border-color: transparent; font-size: 12px; padding: 6px 10px; }
+.btn-ghost:hover { color: var(--text-secondary); background: var(--bg-secondary); }
 
-.btn-primary:hover {
-    background: #cccccc;
-    border-color: #cccccc;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(255,255,255,0.1);
-}
-
-.btn-danger {
-    background: transparent;
-    color: var(--danger);
-    border-color: var(--danger);
-}
-
-.btn-danger:hover {
-    background: var(--danger);
-    color: white;
-    transform: translateY(-1px);
-}
-
-.btn-secondary {
-    background: transparent;
-    color: var(--text-secondary);
-    border-color: var(--border);
-}
-
-.btn-secondary:hover {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    border-color: var(--border-hover);
-    transform: translateY(-1px);
-}
-
-.btn-success {
-    background: transparent;
-    color: var(--success);
-    border-color: var(--success);
-}
-
-.btn-success:hover {
-    background: var(--success);
-    color: white;
-    transform: translateY(-1px);
-}
-
-/* ---- TABLE ---- */
 .table-container { overflow-x: auto; margin-top: 12px; }
-
 table { width: 100%; border-collapse: collapse; }
-
-th {
-    text-align: left;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--border);
-    font-weight: 600;
-    color: var(--text-muted);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-}
-
-td {
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--border);
-    color: var(--text-primary);
-    font-size: 13px;
-}
-
+th { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
+td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-primary); font-size: 13px; }
 tr:last-child td { border-bottom: none; }
 tr:hover td { background: rgba(255,255,255,0.02); }
 
@@ -793,152 +655,90 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .status-active { color: var(--success); font-weight: 600; }
 .status-admin { color: var(--accent-dim); font-weight: 600; }
 
-/* ---- BADGES ---- */
-.badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.badge-admin { background: rgba(255,255,255,0.08); color: var(--text-secondary); border: 1px solid var(--border); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+.badge-admin { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); }
 .badge-danger { background: rgba(224,85,85,0.1); color: var(--danger); border: 1px solid rgba(224,85,85,0.2); }
 .badge-success { background: rgba(85,176,85,0.1); color: var(--success); border: 1px solid rgba(85,176,85,0.2); }
 .badge-warning { background: rgba(192,144,64,0.1); color: var(--warning); border: 1px solid rgba(192,144,64,0.2); }
 
-/* ---- BAN NOTICE ---- */
-.ban-notice {
-    max-width: 480px;
-    margin: 80px auto;
-    padding: 40px;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    text-align: center;
-    box-shadow: var(--shadow-lg);
-}
-
+.ban-notice { max-width: 480px; margin: 80px auto; padding: 40px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; box-shadow: var(--shadow-lg); }
 .ban-notice i { font-size: 48px; margin-bottom: 16px; color: var(--danger); }
 .ban-notice h1 { font-size: 24px; margin-bottom: 16px; color: var(--danger); }
 .ban-notice p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 6px; font-size: 13px; }
 .ban-notice hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 
-/* ---- APPLICATION CARDS ---- */
-.application-card {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 16px;
-    margin-bottom: 12px;
-    animation: cardIn 0.3s ease both;
-}
-
-.application-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border);
-}
-
+.application-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; animation: cardIn 0.3s ease both; }
+.application-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .application-actions { display: flex; gap: 10px; margin-top: 12px; }
 
-/* ---- PROFILE ---- */
-.profile-container {
+/* --- PROFILE --- */
+.profile-header {
     display: flex;
-    gap: 32px;
-    align-items: center;
+    gap: 28px;
+    align-items: flex-start;
     flex-wrap: wrap;
+    margin-bottom: 0;
 }
 
+.profile-avatar-wrap { position: relative; flex-shrink: 0; }
+
 .profile-avatar {
-    width: 100px;
-    height: 100px;
+    width: 96px;
+    height: 96px;
     border-radius: 50%;
     object-fit: cover;
     border: 2px solid var(--border-hover);
     transition: var(--transition);
+    display: block;
 }
 
 .profile-avatar:hover { border-color: var(--accent-dim); }
 
-.profile-name {
-    font-size: 24px;
-    font-weight: 700;
-    color: var(--text-primary);
-    margin-bottom: 4px;
-    letter-spacing: -0.3px;
+.online-indicator {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--bg-card);
 }
 
-.profile-handle { font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+.online-indicator.online { background: var(--success); }
+.online-indicator.offline { background: var(--text-muted); }
 
-/* ---- ADMIN FORM HELPERS ---- */
+.profile-info { flex: 1; min-width: 200px; }
+.profile-name { font-size: 22px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-handle { font-size: 13px; color: var(--text-secondary); margin-bottom: 2px; display: flex; align-items: center; gap: 6px; }
+.profile-meta { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
+.profile-meta-item { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
+
+.about-section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+.about-text { font-size: 14px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
+.about-empty { font-size: 13px; color: var(--text-muted); font-style: italic; }
+
+.about-edit-form { margin-top: 12px; }
+.about-edit-form textarea { min-height: 80px; font-size: 13px; }
+
 .admin-form-group { margin-bottom: 12px; }
 .admin-form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .admin-form-row input, .admin-form-row select { flex: 1; min-width: 120px; }
 
-/* ---- SECTION HEADER ---- */
-.section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 20px;
-    flex-wrap: wrap;
-    gap: 12px;
-}
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 
-/* ---- SCROLLBAR ---- */
+.paste-content { font-family: 'Courier New', Courier, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; color: var(--text-secondary); background: var(--bg-input); padding: 16px; border-radius: var(--radius); border: 1px solid var(--border); margin-top: 12px; }
+.code-editor { font-family: 'Courier New', Courier, monospace; width: 100%; height: 400px; padding: 14px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; color: var(--text-primary); font-size: 13px; }
+
+.empty-state { text-align: center; padding: 48px 24px; color: var(--text-secondary); }
+.empty-state i { font-size: 40px; color: var(--text-muted); margin-bottom: 12px; display: block; }
+.empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.empty-state p { font-size: 13px; color: var(--text-muted); }
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
 
-/* ---- CODE / PASTE ---- */
-.paste-content {
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 13px;
-    white-space: pre-wrap;
-    word-break: break-word;
-    line-height: 1.6;
-    color: var(--text-secondary);
-    background: var(--bg-input);
-    padding: 16px;
-    border-radius: var(--radius);
-    border: 1px solid var(--border);
-    margin-top: 12px;
-}
-
-.code-editor {
-    font-family: 'Courier New', Courier, monospace;
-    width: 100%;
-    height: 400px;
-    padding: 14px;
-    background: var(--bg-input);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    resize: vertical;
-    color: var(--text-primary);
-    font-size: 13px;
-}
-
-/* ---- EMPTY STATE ---- */
-.empty-state {
-    text-align: center;
-    padding: 48px 24px;
-    color: var(--text-secondary);
-}
-
-.empty-state i { font-size: 40px; color: var(--text-muted); margin-bottom: 12px; display: block; }
-.empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
-.empty-state p { font-size: 13px; color: var(--text-muted); }
-
-/* ---- MOBILE ---- */
 @media (max-width: 768px) {
     :root { --sidebar-width: 56px; --header-height: 56px; }
     .sidebar { padding: 16px 8px; }
@@ -949,7 +749,6 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .main-content { padding: 20px 16px; }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
-    .logo span { display: none; }
 }
 """
 
@@ -969,7 +768,6 @@ document.addEventListener('DOMContentLoaded', function() {
 """
 
 FA = '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">'
-
 BASE = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{fa}<style>{css}</style></head><body>{body}<script>{live}</script></body></html>"""
 
 def render(body, extra_css=""):
@@ -999,6 +797,9 @@ def security_check():
     if user_data and not user_data.get('rbx'):
         if request.endpoint not in ['link_roblox', 'reset_password']:
             return redirect(url_for('link_roblox'))
+    # update last online on every authenticated request
+    if u:
+        update_last_online(u)
 
 
 @app.route('/api/status')
@@ -1019,7 +820,11 @@ def get_layout(active):
     ann = get_setting("ann", "")
 
     header = f'''<div class="header">
-        <div class="logo"><div class="logo-dot"></div>NEXUS <span>/ {active.upper()}</span></div>
+        <div class="logo">
+            <div class="logo-dot"></div>
+            <div class="logo-dot-2"></div>
+            <div class="logo-dot-3"></div>
+        </div>
         <div class="user-info" onclick="location.href='/profile/{u}'">
             <img src="{pfp}" class="user-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
             <span class="username">{display_name}</span>
@@ -1027,7 +832,7 @@ def get_layout(active):
         </div>
     </div>'''
 
-    ann_html = f'<div class="announcement"><i class="fas fa-circle" style="font-size:6px;"></i>{ann}</div>' if ann else ''
+    ann_html = f'<div class="announcement"><i class="fas fa-circle" style="font-size:6px;"></i> {ann}</div>' if ann else ''
 
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"),
             ("/pastebin", "Pastebin", "fa-paste"), ("/chat", "Chat", "fa-comments"),
@@ -1137,27 +942,93 @@ def delete_game(gid):
     return redirect(url_for('games'))
 
 
-@app.route('/profile/<name>')
+@app.route('/profile/<name>', methods=['GET', 'POST'])
 def profile(name):
     if 'u' not in session:
         return redirect(url_for('login'))
+    current_user = session['u']
     target = get_user(name)
     if not target:
         return "User not found", 404
+
+    is_own_profile = current_user == name
+
+    # Handle about update
+    if request.method == 'POST' and is_own_profile:
+        new_about = request.form.get('about', '').strip()
+        conn = get_db(); cur = conn.cursor()
+        try:
+            cur.execute("UPDATE users SET about = %s WHERE username = %s;", (new_about, name))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
+        target = get_user(name)  # refresh
+
     rbx = target.get('rbx')
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     admin_badge = '<span class="badge badge-admin"><i class="fas fa-crown"></i> Admin</span>' if target.get('is_admin') else ''
+
+    last_online_ts = target.get('last_online')
+    last_online_str = format_last_online(last_online_ts)
+
+    # Is online if last seen within 3 minutes
+    is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
+    indicator_class = "online" if is_online else "offline"
+    online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">● Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
+
+    about_text = target.get('about', '') or ''
+    import html as html_module
+    safe_about = html_module.escape(about_text)
+
+    if is_own_profile:
+        about_block = f'''
+        <div class="about-section">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">About</span>
+                <button class="btn btn-ghost" onclick="document.getElementById('about-edit').style.display=document.getElementById('about-edit').style.display==='none'?'block':'none';document.getElementById('about-view').style.display=document.getElementById('about-view').style.display==='none'?'block':'none';">
+                    <i class="fas fa-pen"></i> Edit
+                </button>
+            </div>
+            <div id="about-view">
+                {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">No about yet. Click Edit to add one.</p>'}
+            </div>
+            <div id="about-edit" style="display:none;" class="about-edit-form">
+                <form method="post">
+                    <textarea name="about" placeholder="Write something about yourself..." maxlength="500">{safe_about}</textarea>
+                    <div style="display:flex;gap:8px;margin-top:8px;">
+                        <button type="submit" class="btn btn-primary" style="padding:7px 16px;font-size:12px;">Save</button>
+                        <button type="button" class="btn btn-ghost" onclick="document.getElementById('about-edit').style.display='none';document.getElementById('about-view').style.display='block';">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </div>'''
+    else:
+        about_block = f'''
+        <div class="about-section">
+            <div style="margin-bottom:10px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">About</span>
+            </div>
+            {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user hasn\'t written anything yet.</p>'}
+        </div>'''
+
     content = f'''
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
     <div class="card">
-        <div class="profile-container">
-            <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
-            <div>
+        <div class="profile-header">
+            <div class="profile-avatar-wrap">
+                <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+                <span class="online-indicator {indicator_class}"></span>
+            </div>
+            <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
-                <div class="profile-handle"><i class="fas fa-at"></i> @{name}</div>
-                <div class="profile-handle"><i class="fab fa-roblox"></i> {rbx or "Unlinked"}</div>
+                <div class="profile-handle"><i class="fas fa-at" style="width:14px;"></i> @{name}</div>
+                <div class="profile-handle"><i class="fab fa-roblox" style="width:14px;"></i> {rbx or "Unlinked"}</div>
+                <div class="profile-meta">
+                    <div class="profile-meta-item"><i class="fas fa-circle" style="font-size:8px;color:{'var(--success)' if is_online else 'var(--text-muted)'};"></i> {online_status}</div>
+                </div>
             </div>
         </div>
+        {about_block}
     </div>'''
     return layout_page("Users", content)
 
@@ -1173,11 +1044,14 @@ def users():
         banned, _ = is_banned(uname)
         rbx = u_row.get('rbx')
         pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-        admin_badge = '<span class="badge badge-admin"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else ''
+        admin_badge = '<span class="badge badge-admin" style="margin-left:6px;"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else ''
         ban_tag = '<div style="padding:0 14px 12px;"><span class="badge badge-danger">Suspended</span></div>' if banned else ''
+        last_online_ts = u_row.get('last_online')
+        is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
+        online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
-            <div class="media-title">{u_row.get("display_name", uname)} {admin_badge}</div>
+            <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
             <div class="media-creator"><i class="fas fa-at"></i> @{uname}</div>
             {ban_tag}
         </div>'''
@@ -1251,11 +1125,12 @@ def login():
                 error = "Invalid username or password."
 
     error_html = f'<p style="color:var(--danger);font-size:13px;margin-bottom:16px;padding:10px;background:rgba(224,85,85,0.08);border-radius:var(--radius);border:1px solid rgba(224,85,85,0.2);">{error}</p>' if error else ''
-
-    body = f'''{FA}<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
+    body = f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
     <div class="card" style="width:360px;">
         <div style="text-align:center;margin-bottom:28px;">
-            <div style="font-size:32px;font-weight:800;letter-spacing:-1px;margin-bottom:4px;">NEXUS</div>
+            <div style="display:flex;justify-content:center;gap:6px;margin-bottom:12px;">
+                <div class="logo-dot"></div><div class="logo-dot-2"></div><div class="logo-dot-3"></div>
+            </div>
             <p style="color:var(--text-muted);font-size:12px;text-transform:uppercase;letter-spacing:1px;">Sign in to continue</p>
         </div>
         {error_html}
@@ -1294,7 +1169,6 @@ def reset_password():
             finally:
                 cur.close(); conn.close()
             return redirect(url_for('home'))
-
     error_html = f'<p style="color:var(--danger);font-size:13px;margin-bottom:16px;">{error}</p>' if error else ''
     body = f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
     <div class="card" style="width:380px;text-align:center;">
@@ -1341,25 +1215,19 @@ def apply():
         password = request.form.get('password', '').strip()
         about = request.form.get('about', '').strip()
         interests = request.form.get('interests', '').strip()
-
         if not all([username, password, about, interests]):
-            return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">All fields are required.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>''')
-
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">All fields are required.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         if get_user(username):
-            return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Username Taken</h2><p style="color:var(--danger);margin-bottom:20px;">Please choose a different username.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>''')
-
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Username Taken</h2><p style="color:var(--danger);margin-bottom:20px;">Please choose a different username.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         conn = get_db(); cur = conn.cursor()
         try:
             cur.execute("SELECT * FROM applications WHERE username = %s;", (username,))
             existing = cur.fetchone()
         finally:
             cur.close(); conn.close()
-
         if existing:
             existing = dict(existing)
-            status = existing.get('status', 'pending')
-            return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Already Applied</h2><p style="color:var(--text-secondary);margin-bottom:8px;">Status: <strong>{status.title()}</strong></p><p style="color:var(--text-muted);margin-bottom:20px;">ID: {existing["app_id"]}</p><a href="/login" class="btn btn-primary">Go to Login</a></div></div>''')
-
+            return render(f'<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Already Applied</h2><p style="color:var(--text-secondary);margin-bottom:8px;">Status: <strong>{existing.get("status","pending").title()}</strong></p><a href="/login" class="btn btn-primary">Go to Login</a></div></div>')
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
         conn = get_db(); cur = conn.cursor()
         try:
@@ -1370,7 +1238,6 @@ def apply():
             conn.commit()
         finally:
             cur.close(); conn.close()
-
         session['last_applied_id'] = app_id
         return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:420px;text-align:center;"><i class="fas fa-check-circle" style="font-size:40px;color:var(--success);margin-bottom:16px;"></i><div class="welcome-title" style="font-size:20px;margin-bottom:8px;">Application Submitted</div><p style="color:var(--text-secondary);margin-bottom:6px;font-size:13px;">Your application is under review.</p><p style="color:var(--text-muted);margin-bottom:20px;font-size:12px;">ID: <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px;">{app_id}</code></p><a href="/application_status" class="btn btn-secondary" style="margin-right:8px;">Check Status</a><a href="/login" class="btn btn-primary">Login</a></div></div>''')
 
@@ -1420,7 +1287,7 @@ def application_status():
             cur.close(); conn.close()
         if row:
             return render(status_card(dict(row)))
-        return render('''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Not Found</h2><p style="color:var(--danger);margin-bottom:20px;">No application found with that ID.</p><a href="/application_status" class="btn btn-primary">Try Again</a></div></div>''')
+        return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Not Found</h2><p style="color:var(--danger);margin-bottom:20px;">No application found with that ID.</p><a href="/application_status" class="btn btn-primary">Try Again</a></div></div>')
 
     last_app_id = session.get('last_applied_id')
     if last_app_id:
@@ -1459,7 +1326,6 @@ def create_edit(gid=None):
             return "Game not found", 404
         if g['creator'] != u and not is_admin(u):
             return redirect(url_for('home'))
-
     if request.method == 'POST':
         title = request.form.get('t')
         thumb = request.form.get('i') or DEFAULT_GAME_THUMB
@@ -1479,7 +1345,6 @@ def create_edit(gid=None):
     thumb_val = g['thumb'] if g else ''
     code_val = g['code'] if g else ''
     heading = "Edit Game" if g else "Create Game"
-
     content = f'''
     <div class="page-title"><i class="fas fa-{"pen" if g else "plus"}"></i> {heading}</div>
     <div class="card">
@@ -1556,14 +1421,11 @@ def send_message():
     return redirect(url_for('chat'))
 
 
-# --- Pastebin ---
-
 @app.route('/pastebin')
 def pastebin():
     if 'u' not in session:
         return redirect(url_for('login'))
     u = session['u']
-
     user_pastes = get_user_pastes(u)
     recent_pastes = [p for p in get_recent_pastes() if p['creator'] != u]
 
@@ -1606,12 +1468,12 @@ def pastebin():
         <a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste</a>
     </div>
     <div class="card">
-        <h3 style="font-size:14px;font-weight:600;margin-bottom:16px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.5px;">Your Pastes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>ID</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state"><i class="fas fa-paste"></i><h3>No pastes yet</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Your Pastes</h3>
+        {"<div class='table-container'><table><thead><tr><th>Title</th><th>ID</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-paste"></i><h3>No pastes yet</h3></div>'}
     </div>
     <div class="card">
-        <h3 style="font-size:14px;font-weight:600;margin-bottom:16px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.5px;">Recent Public Pastes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state"><i class="fas fa-globe"></i><h3>No public pastes</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Recent Public Pastes</h3>
+        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-globe"></i><h3>No public pastes</h3></div>'}
     </div>'''
     return layout_page("Pastebin", content)
 
@@ -1620,7 +1482,6 @@ def pastebin():
 def create_paste_route():
     if 'u' not in session:
         return redirect(url_for('login'))
-
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         content_text = request.form.get('content', '')
@@ -1633,10 +1494,7 @@ def create_paste_route():
         elif expires_option == '1h': expires_at = now + 3600
         elif expires_option == '1d': expires_at = now + 86400
         elif expires_option == '1w': expires_at = now + 604800
-        paste_id = create_paste(
-            creator=session['u'], title=title, content=content_text, privacy=privacy,
-            expires_at=expires_at, password=password if privacy == 'private' else None
-        )
+        paste_id = create_paste(creator=session['u'], title=title, content=content_text, privacy=privacy, expires_at=expires_at, password=password if privacy == 'private' else None)
         return redirect(url_for('view_paste', paste_id=paste_id))
 
     content = '''
@@ -1646,28 +1504,17 @@ def create_paste_route():
             <div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Untitled paste"></div>
             <div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Paste your code or text here..." required></textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
-                <div class="form-group" style="margin:0;">
-                    <label>Privacy</label>
+                <div class="form-group" style="margin:0;"><label>Privacy</label>
                     <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
-                        <option value="public">Public</option>
-                        <option value="unlisted">Unlisted</option>
-                        <option value="private">Private</option>
+                        <option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option>
                     </select>
                 </div>
-                <div class="form-group" style="margin:0;">
-                    <label>Expiration</label>
+                <div class="form-group" style="margin:0;"><label>Expiration</label>
                     <select name="expires">
-                        <option value="never">Never</option>
-                        <option value="10m">10 minutes</option>
-                        <option value="1h">1 hour</option>
-                        <option value="1d">1 day</option>
-                        <option value="1w">1 week</option>
+                        <option value="never">Never</option><option value="10m">10 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option>
                     </select>
                 </div>
-                <div class="form-group" id="pwf" style="margin:0;display:none;">
-                    <label>Password</label>
-                    <input type="password" name="password" placeholder="Set password">
-                </div>
+                <div class="form-group" id="pwf" style="margin:0;display:none;"><label>Password</label><input type="password" name="password" placeholder="Set password"></div>
             </div>
             <div style="display:flex;gap:10px;">
                 <button type="submit" class="btn btn-primary">Create Paste</button>
@@ -1684,15 +1531,10 @@ def view_paste(paste_id):
         return redirect(url_for('login'))
     u = session['u']
     paste = get_paste(paste_id)
-
     if not paste:
-        content = '<div class="card"><div class="empty-state"><i class="fas fa-paste"></i><h3>Paste Not Found</h3><p>This paste does not exist or has expired.</p></div></div>'
-        return layout_page("Pastebin", content)
-
+        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-paste"></i><h3>Paste Not Found</h3><p>This paste does not exist or has expired.</p></div></div>')
     if paste['privacy'] == 'private' and paste['creator'] != u:
-        content = '<div class="card"><div class="empty-state"><i class="fas fa-lock"></i><h3>Private Paste</h3><p>This paste is private.</p></div></div>'
-        return layout_page("Pastebin", content)
-
+        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-lock"></i><h3>Private Paste</h3><p>This paste is private.</p></div></div>')
     if paste['creator'] != u:
         conn = get_db(); cur = conn.cursor()
         try:
@@ -1743,7 +1585,6 @@ def edit_paste(paste_id):
     paste = get_paste(paste_id)
     if not paste or paste['creator'] != u:
         return redirect(url_for('pastebin'))
-
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         content_text = request.form.get('content', '')
@@ -1786,7 +1627,7 @@ def edit_paste(paste_id):
                 <div class="form-group" style="margin:0;"><label>Expiration</label>
                     <select name="expires">
                         <option value="never" {sel(expires_option,"never")}>Never</option>
-                        <option value="10m" {sel(expires_option,"10m")}>10 minutes</option>
+                        <option value="10m" {sel(expires_option,"10m")}>10 min</option>
                         <option value="1h" {sel(expires_option,"1h")}>1 hour</option>
                         <option value="1d" {sel(expires_option,"1d")}>1 day</option>
                         <option value="1w" {sel(expires_option,"1w")}>1 week</option>
@@ -1921,7 +1762,8 @@ def admin():
         status = '<span class="status-banned">Banned</span>' if banned else '<span class="status-active">Active</span>'
         admin_status = '<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else '—'
         pw_status = '<span style="color:var(--warning);">Reset</span>' if u_row.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
-        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td></tr>'
+        last_seen = format_last_online(u_row.get('last_online'))
+        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
 
     conn = get_db(); cur = conn.cursor()
     try:
@@ -1955,36 +1797,34 @@ def admin():
     notify_html = ""
     if last_password and last_user:
         notify_html += f'<div class="card" style="border-color:var(--success);"><p style="font-size:13px;">Created <strong>{last_user}</strong> — Password: <code style="background:var(--bg-input);padding:2px 8px;border-radius:4px;">{last_password}</code></p></div>'
-    if dn_updated: notify_html += f'<div class="card" style="border-color:var(--border-hover);"><p style="font-size:13px;">Display name updated for <strong>{dn_updated}</strong>.</p></div>'
-    if admin_added: notify_html += f'<div class="card" style="border-color:var(--border-hover);"><p style="font-size:13px;"><strong>{admin_added}</strong> is now an admin.</p></div>'
-    if admin_removed: notify_html += f'<div class="card" style="border-color:var(--border-hover);"><p style="font-size:13px;"><strong>{admin_removed}</strong> removed from admin.</p></div>'
+    if dn_updated: notify_html += f'<div class="card"><p style="font-size:13px;">Display name updated for <strong>{dn_updated}</strong>.</p></div>'
+    if admin_added: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_added}</strong> is now an admin.</p></div>'
+    if admin_removed: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_removed}</strong> removed from admin.</p></div>'
 
     ann = get_setting("ann", "")
-    admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;">{a}</span>' for a in current_admins])
-
+    admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;display:inline-block;">{a}</span>' for a in current_admins])
     games_rows = "".join([f'<tr><td>{g["title"]}</td><td>{g["creator"]}</td><td>{g["position"]}</td><td><form method="post" style="display:flex;gap:6px;align-items:center;"><input type="hidden" name="action" value="move_game_to_position"><input type="hidden" name="gid" value="{g["id"]}"><input type="number" name="new_pos" value="{g["position"]}" min="0" style="width:60px;padding:5px;"><button type="submit" class="btn btn-primary" style="padding:5px 12px;font-size:12px;">Move</button></form></td></tr>' for g in all_games])
 
     content = f'''
     <div class="page-title"><i class="fas fa-crown"></i> Admin Panel</div>
     {notify_html}
-
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Create User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Create User</h3>
             <form method="post"><input type="hidden" name="action" value="create_user">
                 <div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required></div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">Create Account</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Announcement</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Announcement</h3>
             <form method="post">
                 <div class="admin-form-group"><input type="text" name="ann" value="{ann}" placeholder="Announcement text..."></div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">Update</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Update Display Name</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Update Display Name</h3>
             <form method="post"><input type="hidden" name="action" value="update_display_name">
                 <div class="admin-form-group"><input type="text" name="dn_user" placeholder="Username" required></div>
                 <div class="admin-form-group"><input type="text" name="new_dn" placeholder="New display name" required></div>
@@ -1992,7 +1832,7 @@ def admin():
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Manage Admins</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Manage Admins</h3>
             <form method="post" style="margin-bottom:8px;"><input type="hidden" name="action" value="add_admin">
                 <div class="admin-form-row"><input type="text" name="admin_username" placeholder="Username"><button type="submit" class="btn btn-primary">Add</button></div>
             </form>
@@ -2002,7 +1842,7 @@ def admin():
             {f'<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:4px;">{admin_tags}</div>' if current_admins else ''}
         </div>
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Ban User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Ban User</h3>
             <form method="post"><input type="hidden" name="action" value="ban">
                 <div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required></div>
                 <div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required></div>
@@ -2014,34 +1854,29 @@ def admin():
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Unban User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Unban User</h3>
             <form method="post"><input type="hidden" name="action" value="unban">
                 <div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required></div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">Unban</button>
             </form>
         </div>
     </div>
-
     <div class="card">
-        <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Pending Applications ({len(pending_apps)})</h3>
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Pending Applications ({len(pending_apps)})</h3>
         {"".join([app_card(a) for a in pending_apps]) if pending_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-inbox"></i><h3>No pending applications</h3></div>'}
     </div>
-
     <div class="card">
-        <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Processed Applications</h3>
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Processed Applications</h3>
         {"".join([app_card(a, show_actions=False) for a in processed_apps]) if processed_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-check"></i><h3>None yet</h3></div>'}
     </div>
-
     <div class="card">
-        <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">User List</h3>
-        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th></tr></thead><tbody>{users_rows}</tbody></table></div>
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">User List</h3>
+        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Last Online</th></tr></thead><tbody>{users_rows}</tbody></table></div>
     </div>
-
     <div class="card">
-        <h3 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin-bottom:14px;">Reorder Games</h3>
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Reorder Games</h3>
         <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th></tr></thead><tbody>{games_rows}</tbody></table></div>
     </div>'''
-
     return layout_page("Admin", content)
 
 
