@@ -1041,6 +1041,8 @@ def users():
         return redirect(url_for('login'))
     all_users_list = get_all_users()
     cards = ""
+    # Inline SVG for Roblox logo (small gray icon, matches text-secondary color)
+    roblox_svg = '<svg style="width:12px;height:12px;fill:currentColor;vertical-align:middle;" viewBox="0 0 24 24"><path d="M18.54,9.63c-.61-.36-1.15-.75-1.61-1.19L12,14.56,7.07,9.44A5.25,5.25,0,0,0,5.46,9.63,5.41,5.41,0,1,0,12,18.77,5.41,5.41,0,1,0,18.54,9.63Z"/></svg>'
     for u_row in all_users_list:
         uname = u_row['username']
         banned, _ = is_banned(uname)
@@ -1051,12 +1053,14 @@ def users():
         last_online_ts = u_row.get('last_online')
         is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
         online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        # FIX: removed duplicate @; added Roblox line with logo
+        # Fixed: removed extra @, added Roblox line with inline logo
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
             <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
             <div class="media-creator"><i class="fas fa-at"></i> {uname}</div>
-            <div class="media-creator" style="padding-top:0; padding-bottom:0;"><i class="fab fa-roblox"></i> {rbx if rbx else "Unlinked"}</div>
+            <div class="media-creator" style="padding-top:0; padding-bottom:0;">
+                {roblox_svg} <span style="color: var(--text-secondary);">{rbx if rbx else "Unlinked"}</span>
+            </div>
             {ban_tag}
         </div>'''
     content = f'''
