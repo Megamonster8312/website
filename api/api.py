@@ -510,7 +510,7 @@ body::before {
 .main-content {
     flex: 1;
     overflow-y: auto;
-    padding: 28px 32px;
+    padding: 28px 32px 60px 32px;   /* increased bottom padding from 28px to 60px */
     background: var(--bg-primary);
     animation: fadeIn 0.3s ease;
 }
