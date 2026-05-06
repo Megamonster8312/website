@@ -694,6 +694,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 
 .profile-avatar:hover { border-color: var(--accent-dim); }
 
+/* The online-indicator is now removed from the HTML, no need for these styles */
 .online-indicator {
     position: absolute;
     bottom: 4px;
@@ -973,7 +974,6 @@ def profile(name):
 
     # Is online if last seen within 3 minutes
     is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
-    indicator_class = "online" if is_online else "offline"
     # Fixed: removed double ● from online text
     online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
 
@@ -1012,14 +1012,13 @@ def profile(name):
             {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user hasn\'t written anything yet.</p>'}
         </div>'''
 
-    # Fixed: removed literal @, added (R): for Roblox
+    # Fixed: removed literal @, removed stray online-indicator span on avatar, (R): for Roblox
     content = f'''
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
     <div class="card">
         <div class="profile-header">
             <div class="profile-avatar-wrap">
                 <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
-                <span class="online-indicator {indicator_class}"></span>
             </div>
             <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
@@ -1065,9 +1064,9 @@ def users():
     return layout_page("Users", content)
 
 
-# --- rest of the routes remain unchanged ---
-# (The remaining routes are identical to the previous full version,
-#  but we keep them for completeness.)
+# --- rest of the routes are unchanged ---
+# (unchanged routes for link_roblox, login, reset_password, banned, apply, application_status, create/edit, play, chat, messages, pastebin, admin, logout)
+
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
     if 'u' not in session:
