@@ -974,7 +974,7 @@ def profile(name):
     # Is online if last seen within 3 minutes
     is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
     indicator_class = "online" if is_online else "offline"
-    # FIX: removed the double dot (●) from the online text; the circle icon is already present
+    # Fixed: removed double ● from online text
     online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
 
     about_text = target.get('about', '') or ''
@@ -1012,7 +1012,7 @@ def profile(name):
             {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user hasn\'t written anything yet.</p>'}
         </div>'''
 
-    # FIX: removed the extra @ text; the fa-at icon already provides the @ symbol
+    # Fixed: removed literal @, added (R): for Roblox
     content = f'''
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
     <div class="card">
@@ -1024,7 +1024,7 @@ def profile(name):
             <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
                 <div class="profile-handle"><i class="fas fa-at" style="width:14px;"></i> {name}</div>
-                <div class="profile-handle"><i class="fab fa-roblox" style="width:14px;"></i> {rbx or "Unlinked"}</div>
+                <div class="profile-handle"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
                 <div class="profile-meta">
                     <div class="profile-meta-item"><i class="fas fa-circle" style="font-size:8px;color:{'var(--success)' if is_online else 'var(--text-muted)'};"></i> {online_status}</div>
                 </div>
@@ -1041,8 +1041,6 @@ def users():
         return redirect(url_for('login'))
     all_users_list = get_all_users()
     cards = ""
-    # Inline SVG for Roblox logo (small gray icon, matches text-secondary color)
-    roblox_svg = '<svg style="width:12px;height:12px;fill:currentColor;vertical-align:middle;" viewBox="0 0 24 24"><path d="M18.54,9.63c-.61-.36-1.15-.75-1.61-1.19L12,14.56,7.07,9.44A5.25,5.25,0,0,0,5.46,9.63,5.41,5.41,0,1,0,12,18.77,5.41,5.41,0,1,0,18.54,9.63Z"/></svg>'
     for u_row in all_users_list:
         uname = u_row['username']
         banned, _ = is_banned(uname)
@@ -1053,14 +1051,12 @@ def users():
         last_online_ts = u_row.get('last_online')
         is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
         online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        # Fixed: removed extra @, added Roblox line with inline logo
+        # Fixed: removed duplicate @, added (R): for Roblox
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
             <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
             <div class="media-creator"><i class="fas fa-at"></i> {uname}</div>
-            <div class="media-creator" style="padding-top:0; padding-bottom:0;">
-                {roblox_svg} <span style="color: var(--text-secondary);">{rbx if rbx else "Unlinked"}</span>
-            </div>
+            <div class="media-creator" style="padding-top:0; padding-bottom:0;"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
             {ban_tag}
         </div>'''
     content = f'''
@@ -1070,7 +1066,8 @@ def users():
 
 
 # --- rest of the routes remain unchanged ---
-
+# (The remaining routes are identical to the previous full version,
+#  but we keep them for completeness.)
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
     if 'u' not in session:
