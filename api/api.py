@@ -903,6 +903,7 @@ def api_games():
             'creator': g.get('creator', ''),
             'creator_display': get_display_name(g.get('creator', '')),
             'can_edit': g['creator'] == u or is_user_admin,
+            'position': g.get('position', 0),
         })
 
     return jsonify({'games': result, 'total': total, 'offset': offset, 'limit': limit})
@@ -2086,32 +2087,6 @@ def admin():
 
     pending_apps = [a for a in all_apps if a.get('status') == 'pending']
     processed_apps = [a for a in all_apps if a.get('status') in ['accepted', 'denied']]
-
-    games_offset = request.args.get('games_offset', 0, type=int)
-    limit = 5
-    all_games_page = get_all_games(limit=limit, offset=games_offset)
-    total_games = get_games_count()
-
-    games_rows = ""
-    for g in all_games_page:
-        games_rows += f'''<tr>
-            <td>{g["title"]}</td>
-            <td>{g["creator"]}</td>
-            <td>{g["position"]}</td>
-            <td>
-                <form method="post" style="display:flex;gap:6px;align-items:center;">
-                    <input type="hidden" name="action" value="move_game_to_position">
-                    <input type="hidden" name="gid" value="{g["id"]}">
-                    <input type="number" name="new_pos" value="{g["position"]}" min="0" style="width:60px;padding:5px;">
-                    <button type="submit" class="btn btn-primary" style="padding:5px 12px;font-size:12px;">Move</button>
-                </form>
-            </td>
-        </tr>'''
-
-    next_games_offset = games_offset + limit if games_offset + limit < total_games else None
-    load_more = ""
-    if next_games_offset is not None:
-        load_more = f'<div class="load-more"><a href="/admin?games_offset={next_games_offset}" class="btn btn-secondary">Load More Games</a></div>'
 
     def app_card(a, show_actions=True):
         status_color = 'var(--success)' if a['status'] == 'accepted' else 'var(--danger)' if a['status'] == 'denied' else 'var(--warning)'
