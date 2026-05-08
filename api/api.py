@@ -1978,7 +1978,6 @@ def raw_paste(paste_id):
         return "Unauthorized", 401
     return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
-
 @app.route('/admin', methods=['GET', 'POST'])
 def admin():
     if not is_admin(session.get('u')):
@@ -2067,6 +2066,27 @@ def admin():
 
     all_users_list = get_all_users()
     current_admins = [u_row['username'] for u_row in all_users_list if u_row.get('is_admin')]
+
+    # ----- FIXED SECTION START: Build games table -----
+    all_games = get_all_games()
+    games_rows = ""
+    for g in all_games:
+        pos = g.get('position', 0)
+        games_rows += f'''<tr>
+            <td>{g.get('title', 'Untitled')}</td>
+            <td>{g.get('creator', '')}</td>
+            <td>{pos}</td>
+            <td>
+                <form method="post" style="display:inline;">
+                    <input type="hidden" name="action" value="move_game_to_position">
+                    <input type="hidden" name="gid" value="{g['id']}">
+                    <input type="number" name="new_pos" value="{pos}" min="0" style="width:60px;display:inline;">
+                    <button type="submit" class="btn btn-secondary" style="padding:4px 8px;font-size:12px;">Move</button>
+                </form>
+            </td>
+        </tr>'''
+    load_more = ""   # No pagination needed here; all games shown
+    # ----- FIXED SECTION END -----
 
     users_rows = ""
     for u_row in all_users_list:
