@@ -2068,12 +2068,12 @@ def admin():
     all_users_list = get_all_users()
     current_admins = [u_row['username'] for u_row in all_users_list if u_row.get('is_admin')]
 
-    # Games table
+    # Games table with class "game-row" for filtering
     all_games = get_all_games()
     games_rows = ""
     for g in all_games:
         pos = g.get('position', 0)
-        games_rows += f'''<tr>
+        games_rows += f'''<tr class="game-row">
             <td>{g.get('title', 'Untitled')}</td>
             <td>{g.get('creator', '')}</td>
             <td>{pos}</td>
@@ -2088,7 +2088,7 @@ def admin():
         </tr>'''
     load_more = ""
 
-    # Users table (with class for filtering)
+    # Users table (unchanged, no filter class needed)
     users_rows = ""
     for u_row in all_users_list:
         name = u_row['username']
@@ -2097,7 +2097,7 @@ def admin():
         admin_status = '<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else '—'
         pw_status = '<span style="color:var(--warning);">Reset</span>' if u_row.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
         last_seen = format_last_online(u_row.get('last_online'))
-        users_rows += f'<tr class="user-row"><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
+        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
 
     # Applications
     conn = get_db(); cur = conn.cursor()
@@ -2139,7 +2139,7 @@ def admin():
     ann = get_setting("ann", "")
     admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;display:inline-block;">{a}</span>' for a in current_admins])
 
-    # Build page content (now includes user search)
+    # Build page content (games search bar added)
     content = f'''
     <div class="page-title"><i class="fas fa-crown"></i> Admin Panel</div>
     {notify_html}
@@ -2205,30 +2205,30 @@ def admin():
         {"".join([app_card(a, show_actions=False) for a in processed_apps]) if processed_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-check"></i><h3>None yet</h3></div>'}
     </div>
     <div class="card">
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">User List</h3>
+        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Last Online</th></tr></thead><tbody>{users_rows}</tbody></table></div>
+    </div>
+    <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">
-            User List
+            Reorder Games
             <span style="float:right; font-weight:400;">
-                <input type="text" id="userSearch" placeholder="Search users..." style="width:200px; padding:4px 8px; font-size:12px; background:var(--bg-input); border:1px solid var(--border); border-radius:4px; color:var(--text-primary);" oninput="filterUsers()">
+                <input type="text" id="gameSearch" placeholder="Search games..." style="width:200px; padding:4px 8px; font-size:12px; background:var(--bg-input); border:1px solid var(--border); border-radius:4px; color:var(--text-primary);" oninput="filterGames()">
             </span>
         </h3>
         <div class="table-container">
-            <table id="usersTable">
-                <thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Last Online</th></tr></thead>
-                <tbody>{users_rows}</tbody>
+            <table id="gamesTable">
+                <thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th></tr></thead>
+                <tbody>{games_rows}</tbody>
             </table>
         </div>
-    </div>
-    <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Reorder Games</h3>
-        <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th></tr></thead><tbody>{games_rows}</tbody></table></div>
         {load_more}
     </div>
 
     <script>
-    function filterUsers() {{
-        var input = document.getElementById('userSearch');
+    function filterGames() {{
+        var input = document.getElementById('gameSearch');
         var filter = input.value.toUpperCase();
-        var rows = document.querySelectorAll('#usersTable .user-row');
+        var rows = document.querySelectorAll('#gamesTable .game-row');
         rows.forEach(function(row) {{
             var text = row.textContent || row.innerText;
             row.style.display = text.toUpperCase().indexOf(filter) > -1 ? '' : 'none';
