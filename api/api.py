@@ -286,7 +286,6 @@ def get_user_pastes(username):
 def get_recent_pastes(limit=20):
     conn = get_db(); cur = conn.cursor()
     try:
-        # Filter out expired pastes
         cur.execute(
             "SELECT * FROM pastes WHERE privacy IN ('public','unlisted') AND (expires_at = 0 OR expires_at > %s) ORDER BY created_at DESC LIMIT %s;",
             (int(time.time()), limit)
@@ -656,6 +655,34 @@ select option { background: var(--bg-secondary); }
 .btn-ghost { background: transparent; color: var(--text-muted); border-color: transparent; font-size: 12px; padding: 6px 10px; }
 .btn-ghost:hover { color: var(--text-secondary); background: var(--bg-secondary); }
 
+.search-bar {
+    position: relative;
+    flex: 1;
+    max-width: 280px;
+}
+
+.search-bar i {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.search-bar input {
+    padding-left: 34px;
+    height: 38px;
+}
+
+.search-count {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 10px;
+    min-height: 18px;
+}
+
 .table-container { overflow-x: auto; margin-top: 12px; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
@@ -706,7 +733,6 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 
 .profile-avatar:hover { border-color: var(--accent-dim); }
 
-/* online-indicator removed from HTML, these styles are kept but unused */
 .online-indicator {
     position: absolute;
     bottom: 4px;
@@ -749,6 +775,17 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 
 .load-more { display: flex; justify-content: center; margin-top: 20px; }
 
+/* Spinner for async load */
+.spinner {
+    width: 20px; height: 20px;
+    border: 2px solid var(--border);
+    border-top-color: var(--text-secondary);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 10px; }
@@ -761,11 +798,10 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .nav-item { padding: 10px; justify-content: center; }
     .nav-item i { width: auto; font-size: 16px; }
     .nav-item span { display: none; }
-    .main-content { 
-        padding: 20px 16px 80px 16px;
-    }
+    .main-content { padding: 20px 16px 80px 16px; }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
+    .search-bar { max-width: 100%; }
 }
 """
 
@@ -798,6 +834,7 @@ def security_check():
     public_routes = [
         'login', 'api_status', 'static', 'logout', 'banned_page',
         'reset_password', 'api_messages', 'apply', 'application_status',
+        'api_games', 'api_users',
     ]
     if request.endpoint in public_routes:
         return None
@@ -823,6 +860,77 @@ def api_status():
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
     return jsonify({"u": u, "banned": banned})
+
+
+# ── NEW: JSON API for games (search + pagination) ──────────────────────────
+@app.route('/api/games')
+def api_games():
+    if 'u' not in session:
+        return jsonify({'error': 'Not logged in'}), 401
+    u = session['u']
+    offset = request.args.get('offset', 0, type=int)
+    limit = request.args.get('limit', 5, type=int)
+    q = request.args.get('q', '').strip()
+    is_user_admin = is_admin(u)
+
+    conn = get_db(); cur = conn.cursor()
+    try:
+        if q:
+            pattern = f'%{q}%'
+            cur.execute(
+                "SELECT * FROM games WHERE LOWER(title) LIKE LOWER(%s) OR LOWER(creator) LIKE LOWER(%s) ORDER BY position ASC LIMIT %s OFFSET %s;",
+                (pattern, pattern, limit, offset)
+            )
+            games = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                "SELECT COUNT(*) as cnt FROM games WHERE LOWER(title) LIKE LOWER(%s) OR LOWER(creator) LIKE LOWER(%s);",
+                (pattern, pattern)
+            )
+        else:
+            cur.execute("SELECT * FROM games ORDER BY position ASC LIMIT %s OFFSET %s;", (limit, offset))
+            games = [dict(r) for r in cur.fetchall()]
+            cur.execute("SELECT COUNT(*) as cnt FROM games;")
+        total = cur.fetchone()['cnt']
+    finally:
+        cur.close(); conn.close()
+
+    result = []
+    for g in games:
+        result.append({
+            'id': g['id'],
+            'title': g.get('title', ''),
+            'thumb': g.get('thumb') or DEFAULT_GAME_THUMB,
+            'creator': g.get('creator', ''),
+            'creator_display': get_display_name(g.get('creator', '')),
+            'can_edit': g['creator'] == u or is_user_admin,
+        })
+
+    return jsonify({'games': result, 'total': total, 'offset': offset, 'limit': limit})
+
+
+# ── NEW: JSON API for users (search) ──────────────────────────────────────
+@app.route('/api/users')
+def api_users():
+    if 'u' not in session:
+        return jsonify({'error': 'Not logged in'}), 401
+    all_users_list = get_all_users()
+    result = []
+    for u_row in all_users_list:
+        uname = u_row['username']
+        banned, _ = is_banned(uname)
+        rbx = u_row.get('rbx')
+        last_online_ts = u_row.get('last_online')
+        is_online = bool(last_online_ts and (time.time() - float(last_online_ts)) < 180)
+        result.append({
+            'username': uname,
+            'display_name': u_row.get('display_name', uname),
+            'rbx': rbx or '',
+            'pfp': get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC,
+            'is_admin': bool(u_row.get('is_admin')),
+            'banned': banned,
+            'online': is_online,
+        })
+    return jsonify({'users': result})
 
 
 def get_layout(active):
@@ -903,49 +1011,144 @@ def home():
     return layout_page("Dashboard", content)
 
 
+# ── GAMES PAGE — JS-driven search + append load more ──────────────────────
 @app.route('/games')
 def games():
     if 'u' not in session:
         return redirect(url_for('login'))
-    u = session['u']
-    offset = request.args.get('offset', 0, type=int)
-    limit = 5
-    raw_games = get_all_games(limit=limit, offset=offset)
-    total_games = get_games_count()
-    is_user_admin = is_admin(u)
 
-    cards = ""
-    for g in raw_games:
-        thumb = g.get('thumb') or DEFAULT_GAME_THUMB
-        creator_display = get_display_name(g.get('creator', ''))
-        edit_links = ""
-        if g['creator'] == u or is_user_admin:
-            edit_links = f'''<div style="padding:0 14px 12px;">
-                <a href="/edit/{g['id']}" class="manage-link" onclick="event.stopPropagation()"><i class="fas fa-pen"></i> Edit</a>
-                <a href="/delete_game/{g['id']}" class="manage-link" onclick="event.stopPropagation(); return confirm('Delete this game?')" style="color:var(--danger);"><i class="fas fa-trash"></i> Delete</a>
-            </div>'''
-        cards += f'''<div class="game-card" onclick="location.href='/play/{g["id"]}'">
-            <img src="{thumb}" class="media-preview" onerror="this.src='{DEFAULT_GAME_THUMB}'">
-            <div class="media-title">{g.get("title","")}</div>
-            <div class="media-creator"><i class="fas fa-user"></i> {creator_display}</div>
-            {edit_links}
-        </div>'''
-
-    if not raw_games and offset == 0:
-        cards = '<div class="empty-state"><i class="fas fa-gamepad"></i><h3>No games yet</h3><p>Be the first to create one.</p></div>'
-
-    next_offset = offset + limit if offset + limit < total_games else None
-    load_more_button = ""
-    if next_offset is not None:
-        load_more_button = f'<div class="load-more"><a href="/games?offset={next_offset}" class="btn btn-secondary">Load More</a></div>'
+    DEFAULT_THUMB = DEFAULT_GAME_THUMB
+    DEFAULT_PFP   = DEFAULT_PROFILE_PIC
 
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
-        <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create</a>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="search-bar">
+                <i class="fas fa-search"></i>
+                <input type="text" id="game-search" placeholder="Search games..." autocomplete="off">
+            </div>
+            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create</a>
+        </div>
     </div>
-    <div class="grid">{cards}</div>
-    {load_more_button}'''
+    <div class="search-count" id="game-count"></div>
+    <div class="grid" id="games-grid"></div>
+    <div class="empty-state" id="games-empty" style="display:none;">
+        <i class="fas fa-gamepad"></i>
+        <h3>No games found</h3>
+        <p>Try a different search or be the first to create one.</p>
+    </div>
+    <div class="load-more" id="load-more-wrap" style="display:none;">
+        <button class="btn btn-secondary" id="load-more-btn" onclick="loadMoreGames()">
+            <i class="fas fa-chevron-down"></i> Load More
+        </button>
+    </div>
+
+    <script>
+    const DEFAULT_THUMB = '{DEFAULT_THUMB}';
+    const DEFAULT_PFP   = '{DEFAULT_PFP}';
+    const LIMIT = 5;
+    let offset = 0;
+    let total  = 0;
+    let query  = '';
+    let loading = false;
+
+    function escHtml(s) {{
+        return String(s)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }}
+
+    function buildCard(g) {{
+        const editLinks = g.can_edit ? `
+            <div style="padding:0 14px 12px;">
+                <a href="/edit/${{g.id}}" class="manage-link" onclick="event.stopPropagation()">
+                    <i class="fas fa-pen"></i> Edit
+                </a>
+                <a href="/delete_game/${{g.id}}" class="manage-link"
+                   onclick="event.stopPropagation();return confirm('Delete this game?')"
+                   style="color:var(--danger);">
+                    <i class="fas fa-trash"></i> Delete
+                </a>
+            </div>` : '';
+        return `
+        <div class="game-card" onclick="location.href='/play/${{g.id}}'">
+            <img src="${{escHtml(g.thumb)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_THUMB}}'">
+            <div class="media-title">${{escHtml(g.title)}}</div>
+            <div class="media-creator">
+                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
+            </div>
+            ${{editLinks}}
+        </div>`;
+    }}
+
+    async function fetchGames(append) {{
+        if (loading) return;
+        loading = true;
+        const btn = document.getElementById('load-more-btn');
+        if (btn) btn.innerHTML = '<span class="spinner"></span>';
+
+        try {{
+            const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
+            const res = await fetch(url);
+            const data = await res.json();
+            total = data.total;
+
+            const grid  = document.getElementById('games-grid');
+            const empty = document.getElementById('games-empty');
+            const wrap  = document.getElementById('load-more-wrap');
+            const count = document.getElementById('game-count');
+
+            if (!append) grid.innerHTML = '';
+
+            if (data.games.length === 0 && !append) {{
+                empty.style.display = '';
+                wrap.style.display  = 'none';
+                count.textContent   = query ? `No results for "${{query}}"` : '';
+            }} else {{
+                empty.style.display = 'none';
+                data.games.forEach(g => {{
+                    const div = document.createElement('div');
+                    div.innerHTML = buildCard(g);
+                    grid.appendChild(div.firstElementChild);
+                }});
+                offset += data.games.length;
+
+                const showing = Math.min(offset, total);
+                count.textContent = query
+                    ? `${{showing}} of ${{total}} result${{total !== 1 ? 's' : ''}} for "${{query}}"`
+                    : `Showing ${{showing}} of ${{total}} game${{total !== 1 ? 's' : ''}}`;
+
+                wrap.style.display = offset < total ? 'flex' : 'none';
+            }}
+        }} catch(e) {{
+            console.error('Failed to load games:', e);
+        }} finally {{
+            loading = false;
+            if (btn) btn.innerHTML = '<i class="fas fa-chevron-down"></i> Load More';
+        }}
+    }}
+
+    function loadMoreGames() {{
+        fetchGames(true);
+    }}
+
+    // Debounced search
+    let searchTimer = null;
+    document.getElementById('game-search').addEventListener('input', function() {{
+        clearTimeout(searchTimer);
+        const val = this.value.trim();
+        searchTimer = setTimeout(() => {{
+            query  = val;
+            offset = 0;
+            fetchGames(false);
+        }}, 280);
+    }});
+
+    // Initial load
+    fetchGames(false);
+    </script>'''
     return layout_page("Games", content)
 
 
@@ -1052,32 +1255,121 @@ def profile(name):
     return layout_page("Users", content)
 
 
+# ── USERS PAGE — JS-driven live search ────────────────────────────────────
 @app.route('/users')
 def users():
     if 'u' not in session:
         return redirect(url_for('login'))
-    all_users_list = get_all_users()
-    cards = ""
-    for u_row in all_users_list:
-        uname = u_row['username']
-        banned, _ = is_banned(uname)
-        rbx = u_row.get('rbx')
-        pfp = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
-        admin_badge = '<span class="badge badge-admin" style="margin-left:6px;"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else ''
-        ban_tag = '<div style="padding:0 14px 12px;"><span class="badge badge-danger">Suspended</span></div>' if banned else ''
-        last_online_ts = u_row.get('last_online')
-        is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
-        online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
-            <img src="{pfp}" class="media-preview">
-            <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
-            <div class="media-creator" style="padding-bottom:2px;"><i class="fas fa-at"></i> {uname}</div>
-            <div class="media-creator" style="padding-top:0; padding-bottom:0;"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
-            {ban_tag}
-        </div>'''
+
+    DEFAULT_PFP = DEFAULT_PROFILE_PIC
+
     content = f'''
-    <div class="page-title"><i class="fas fa-users"></i> Community</div>
-    <div class="grid">{cards}</div>'''
+    <div class="section-header">
+        <div class="page-title"><i class="fas fa-users"></i> Community</div>
+        <div class="search-bar">
+            <i class="fas fa-search"></i>
+            <input type="text" id="user-search" placeholder="Search users..." autocomplete="off">
+        </div>
+    </div>
+    <div class="search-count" id="user-count"></div>
+    <div class="grid" id="users-grid"></div>
+    <div class="empty-state" id="users-empty" style="display:none;">
+        <i class="fas fa-users"></i>
+        <h3>No users found</h3>
+        <p>Try a different search term.</p>
+    </div>
+
+    <script>
+    const DEFAULT_PFP = '{DEFAULT_PFP}';
+    let allUsers = [];
+
+    function escHtml(s) {{
+        return String(s)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }}
+
+    function buildUserCard(u) {{
+        const adminBadge = u.is_admin
+            ? `<span class="badge badge-admin" style="margin-left:6px;">
+                <i class="fas fa-crown"></i> Admin</span>`
+            : '';
+        const banTag = u.banned
+            ? `<div style="padding:0 14px 12px;">
+                <span class="badge badge-danger">Suspended</span></div>`
+            : '';
+        const onlineDot = u.online
+            ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;
+                background:var(--success);margin-right:4px;vertical-align:middle;"></span>`
+            : '';
+        return `
+        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
+            <img src="${{escHtml(u.pfp)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_PFP}}'">
+            <div class="media-title">
+                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
+            </div>
+            <div class="media-creator" style="padding-bottom:2px;">
+                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
+            </div>
+            <div class="media-creator" style="padding-top:0;padding-bottom:0;">
+                <strong>(R):</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Unlinked'}}
+            </div>
+            ${{banTag}}
+        </div>`;
+    }}
+
+    function renderUsers(list) {{
+        const grid  = document.getElementById('users-grid');
+        const empty = document.getElementById('users-empty');
+        const count = document.getElementById('user-count');
+        grid.innerHTML = '';
+
+        if (list.length === 0) {{
+            empty.style.display = '';
+            count.textContent   = '';
+        }} else {{
+            empty.style.display = 'none';
+            list.forEach(u => {{
+                const div = document.createElement('div');
+                div.innerHTML = buildUserCard(u);
+                grid.appendChild(div.firstElementChild);
+            }});
+            const q = document.getElementById('user-search').value.trim();
+            count.textContent = q
+                ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"`
+                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}}`;
+        }}
+    }}
+
+    function filterUsers(q) {{
+        if (!q) return allUsers;
+        const lq = q.toLowerCase();
+        return allUsers.filter(u =>
+            u.username.toLowerCase().includes(lq) ||
+            u.display_name.toLowerCase().includes(lq) ||
+            (u.rbx && u.rbx.toLowerCase().includes(lq))
+        );
+    }}
+
+    // Debounced search
+    let searchTimer = null;
+    document.getElementById('user-search').addEventListener('input', function() {{
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {{
+            renderUsers(filterUsers(this.value.trim()));
+        }}, 180);
+    }});
+
+    // Initial load
+    fetch('/api/users')
+        .then(r => r.json())
+        .then(data => {{
+            allUsers = data.users;
+            renderUsers(allUsers);
+        }})
+        .catch(e => console.error('Failed to load users:', e));
+    </script>'''
     return layout_page("Users", content)
 
 
@@ -1795,7 +2087,6 @@ def admin():
     pending_apps = [a for a in all_apps if a.get('status') == 'pending']
     processed_apps = [a for a in all_apps if a.get('status') in ['accepted', 'denied']]
 
-    # Paginated games for reorder section
     games_offset = request.args.get('games_offset', 0, type=int)
     limit = 5
     all_games_page = get_all_games(limit=limit, offset=games_offset)
