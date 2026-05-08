@@ -82,11 +82,22 @@ def get_all_users():
     finally:
         cur.close(); conn.close()
 
-def get_all_games():
+def get_all_games(limit=None, offset=0):
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("SELECT * FROM games ORDER BY position ASC;")
+        if limit is not None:
+            cur.execute("SELECT * FROM games ORDER BY position ASC LIMIT %s OFFSET %s;", (limit, offset))
+        else:
+            cur.execute("SELECT * FROM games ORDER BY position ASC;")
         return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+
+def get_games_count():
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) as cnt FROM games;")
+        return cur.fetchone()['cnt']
     finally:
         cur.close(); conn.close()
 
@@ -275,9 +286,10 @@ def get_user_pastes(username):
 def get_recent_pastes(limit=20):
     conn = get_db(); cur = conn.cursor()
     try:
+        # Filter out expired pastes
         cur.execute(
-            "SELECT * FROM pastes WHERE privacy IN ('public','unlisted') ORDER BY created_at DESC LIMIT %s;",
-            (limit,)
+            "SELECT * FROM pastes WHERE privacy IN ('public','unlisted') AND (expires_at = 0 OR expires_at > %s) ORDER BY created_at DESC LIMIT %s;",
+            (int(time.time()), limit)
         )
         return [dict(r) for r in cur.fetchall()]
     finally:
@@ -510,7 +522,7 @@ body::before {
 .main-content {
     flex: 1;
     overflow-y: auto;
-    padding: 28px 32px 80px 32px;   /* increased bottom padding to avoid clipping */
+    padding: 28px 32px 80px 32px;
     background: var(--bg-primary);
     animation: fadeIn 0.3s ease;
 }
@@ -735,6 +747,8 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
 .empty-state p { font-size: 13px; color: var(--text-muted); }
 
+.load-more { display: flex; justify-content: center; margin-top: 20px; }
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 10px; }
@@ -748,7 +762,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     .nav-item i { width: auto; font-size: 16px; }
     .nav-item span { display: none; }
     .main-content { 
-        padding: 20px 16px 80px 16px;   /* increased bottom padding for mobile */
+        padding: 20px 16px 80px 16px;
     }
     .card { padding: 18px; }
     .grid { grid-template-columns: 1fr; }
@@ -800,7 +814,6 @@ def security_check():
     if user_data and not user_data.get('rbx'):
         if request.endpoint not in ['link_roblox', 'reset_password']:
             return redirect(url_for('link_roblox'))
-    # update last online on every authenticated request
     if u:
         update_last_online(u)
 
@@ -895,7 +908,10 @@ def games():
     if 'u' not in session:
         return redirect(url_for('login'))
     u = session['u']
-    raw_games = get_all_games()
+    offset = request.args.get('offset', 0, type=int)
+    limit = 5
+    raw_games = get_all_games(limit=limit, offset=offset)
+    total_games = get_games_count()
     is_user_admin = is_admin(u)
 
     cards = ""
@@ -915,15 +931,21 @@ def games():
             {edit_links}
         </div>'''
 
-    if not raw_games:
+    if not raw_games and offset == 0:
         cards = '<div class="empty-state"><i class="fas fa-gamepad"></i><h3>No games yet</h3><p>Be the first to create one.</p></div>'
+
+    next_offset = offset + limit if offset + limit < total_games else None
+    load_more_button = ""
+    if next_offset is not None:
+        load_more_button = f'<div class="load-more"><a href="/games?offset={next_offset}" class="btn btn-secondary">Load More</a></div>'
 
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
         <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create</a>
     </div>
-    <div class="grid">{cards}</div>'''
+    <div class="grid">{cards}</div>
+    {load_more_button}'''
     return layout_page("Games", content)
 
 
@@ -955,8 +977,6 @@ def profile(name):
         return "User not found", 404
 
     is_own_profile = current_user == name
-
-    # Handle about update
     if request.method == 'POST' and is_own_profile:
         new_about = request.form.get('about', '').strip()
         conn = get_db(); cur = conn.cursor()
@@ -965,7 +985,7 @@ def profile(name):
             conn.commit()
         finally:
             cur.close(); conn.close()
-        target = get_user(name)  # refresh
+        target = get_user(name)
 
     rbx = target.get('rbx')
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
@@ -973,10 +993,7 @@ def profile(name):
 
     last_online_ts = target.get('last_online')
     last_online_str = format_last_online(last_online_ts)
-
-    # Is online if last seen within 3 minutes
     is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
-    # Fixed: removed double ● from online text
     online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
 
     about_text = target.get('about', '') or ''
@@ -1014,7 +1031,6 @@ def profile(name):
             {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user hasn\'t written anything yet.</p>'}
         </div>'''
 
-    # Fixed: removed literal @, removed stray online-indicator span on avatar, (R): for Roblox
     content = f'''
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
     <div class="card">
@@ -1052,7 +1068,6 @@ def users():
         last_online_ts = u_row.get('last_online')
         is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
         online_dot = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' if is_online else ''
-        # Fixed: removed duplicate @, added (R): for Roblox, set padding-bottom:2px to reduce gap
         cards += f'''<div class="game-card" onclick="location.href='/profile/{uname}'">
             <img src="{pfp}" class="media-preview">
             <div class="media-title">{online_dot}{u_row.get("display_name", uname)} {admin_badge}</div>
@@ -1065,8 +1080,6 @@ def users():
     <div class="grid">{cards}</div>'''
     return layout_page("Users", content)
 
-
-# --- rest of the routes are unchanged ---
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
 def link_roblox():
@@ -1781,7 +1794,33 @@ def admin():
 
     pending_apps = [a for a in all_apps if a.get('status') == 'pending']
     processed_apps = [a for a in all_apps if a.get('status') in ['accepted', 'denied']]
-    all_games = get_all_games()
+
+    # Paginated games for reorder section
+    games_offset = request.args.get('games_offset', 0, type=int)
+    limit = 5
+    all_games_page = get_all_games(limit=limit, offset=games_offset)
+    total_games = get_games_count()
+
+    games_rows = ""
+    for g in all_games_page:
+        games_rows += f'''<tr>
+            <td>{g["title"]}</td>
+            <td>{g["creator"]}</td>
+            <td>{g["position"]}</td>
+            <td>
+                <form method="post" style="display:flex;gap:6px;align-items:center;">
+                    <input type="hidden" name="action" value="move_game_to_position">
+                    <input type="hidden" name="gid" value="{g["id"]}">
+                    <input type="number" name="new_pos" value="{g["position"]}" min="0" style="width:60px;padding:5px;">
+                    <button type="submit" class="btn btn-primary" style="padding:5px 12px;font-size:12px;">Move</button>
+                </form>
+            </td>
+        </tr>'''
+
+    next_games_offset = games_offset + limit if games_offset + limit < total_games else None
+    load_more = ""
+    if next_games_offset is not None:
+        load_more = f'<div class="load-more"><a href="/admin?games_offset={next_games_offset}" class="btn btn-secondary">Load More Games</a></div>'
 
     def app_card(a, show_actions=True):
         status_color = 'var(--success)' if a['status'] == 'accepted' else 'var(--danger)' if a['status'] == 'denied' else 'var(--warning)'
@@ -1810,7 +1849,6 @@ def admin():
 
     ann = get_setting("ann", "")
     admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;display:inline-block;">{a}</span>' for a in current_admins])
-    games_rows = "".join([f'<tr><td>{g["title"]}</td><td>{g["creator"]}</td><td>{g["position"]}</td><td><form method="post" style="display:flex;gap:6px;align-items:center;"><input type="hidden" name="action" value="move_game_to_position"><input type="hidden" name="gid" value="{g["id"]}"><input type="number" name="new_pos" value="{g["position"]}" min="0" style="width:60px;padding:5px;"><button type="submit" class="btn btn-primary" style="padding:5px 12px;font-size:12px;">Move</button></form></td></tr>' for g in all_games])
 
     content = f'''
     <div class="page-title"><i class="fas fa-crown"></i> Admin Panel</div>
@@ -1883,6 +1921,7 @@ def admin():
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Reorder Games</h3>
         <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th></tr></thead><tbody>{games_rows}</tbody></table></div>
+        {load_more}
     </div>'''
     return layout_page("Admin", content)
 
