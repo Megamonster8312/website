@@ -1624,7 +1624,7 @@ def application_status():
     return render(body)
 
 
-# ── FIXED GAME CREATION: sets position to end and redirects to edit page ──
+# ── FIXED GAME CREATION: sets id manually and redirects to games list ──
 @app.route('/create', methods=['GET', 'POST'])
 @app.route('/edit/<int:gid>', methods=['GET', 'POST'])
 def create_edit(gid=None):
@@ -1646,21 +1646,22 @@ def create_edit(gid=None):
         try:
             if gid is not None and g:
                 cur.execute("UPDATE games SET title=%s, thumb=%s, code=%s WHERE id=%s;", (title, thumb, code, gid))
-                new_id = gid
             else:
-                # Calculate the next position: max(position) + 1, or 0 if no games
+                # Get next ID manually (fixes missing serial issue)
+                cur.execute("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM games;")
+                next_id = cur.fetchone()['next_id']
+                # Calculate next position
                 cur.execute("SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM games;")
                 next_pos = cur.fetchone()['next_pos']
                 cur.execute(
-                    "INSERT INTO games (title, creator, thumb, code, plays, likes, position) VALUES (%s,%s,%s,%s,0,0,%s) RETURNING id;",
-                    (title, u, thumb, code, next_pos)
+                    "INSERT INTO games (id, title, creator, thumb, code, plays, likes, position) VALUES (%s, %s, %s, %s, %s, 0, 0, %s);",
+                    (next_id, title, u, thumb, code, next_pos)
                 )
-                new_id = cur.fetchone()['id']
             conn.commit()
         finally:
             cur.close(); conn.close()
-        # After creation, redirect to the edit page of the new game
-        return redirect(url_for('create_edit', gid=new_id))
+        # Redirect to games list after creation
+        return redirect(url_for('games'))
 
     title_val = g['title'] if g else ''
     thumb_val = g['thumb'] if g else ''
