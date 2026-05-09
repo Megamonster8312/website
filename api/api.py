@@ -4,9 +4,12 @@ import secrets
 import string
 import hashlib
 import requests
+from collections import defaultdict
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify
 from datetime import timedelta, datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
@@ -22,6 +25,38 @@ app.secret_key = SECRET_KEY
 app.permanent_session_lifetime = timedelta(days=7)
 app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024 * 1024
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+# Rate limiting
+limiter = Limiter(
+    app=app,
+    key_func=get_remote_address,
+    default_limits=["200 per day", "50 per hour"],
+    storage_uri="memory://"
+)
+
+# DDoS protection - track requests per IP
+request_counts = defaultdict(list)
+BLOCK_THRESHOLD = 60  # Max requests per minute per IP
+BLOCK_WINDOW = 60     # Time window in seconds
+
+@app.before_request
+def block_ddos():
+    # Skip rate limiting for raw paste (public access)
+    if request.endpoint == 'raw_paste':
+        return None
+    
+    ip = request.remote_addr or '127.0.0.1'
+    now = time.time()
+    
+    # Clean old entries
+    request_counts[ip] = [t for t in request_counts[ip] if now - t < BLOCK_WINDOW]
+    
+    # Check if IP is flooding
+    if len(request_counts[ip]) >= BLOCK_THRESHOLD:
+        return "Too many requests. Please slow down.", 429
+    
+    request_counts[ip].append(now)
+    return None
 
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
@@ -856,6 +891,7 @@ def security_check():
 
 
 @app.route('/api/status')
+@limiter.limit("30 per minute")
 def api_status():
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
@@ -864,6 +900,7 @@ def api_status():
 
 # ── NEW: JSON API for games (search + pagination) ──────────────────────────
 @app.route('/api/games')
+@limiter.limit("10 per minute")
 def api_games():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
@@ -911,6 +948,7 @@ def api_games():
 
 # ── NEW: JSON API for users (search) ──────────────────────────────────────
 @app.route('/api/users')
+@limiter.limit("5 per minute")
 def api_users():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
@@ -1402,6 +1440,7 @@ def link_roblox():
 
 
 @app.route('/login', methods=['GET', 'POST'])
+@limiter.limit("10 per minute")
 def login():
     error = ""
     if request.method == 'POST':
@@ -1522,6 +1561,7 @@ def banned_page():
 
 
 @app.route('/apply', methods=['GET', 'POST'])
+@limiter.limit("3 per hour")
 def apply():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -1726,6 +1766,7 @@ def api_messages():
 
 
 @app.route('/send_message', methods=['POST'])
+@limiter.limit("20 per minute")
 def send_message():
     if 'u' not in session:
         return redirect(url_for('chat'))
