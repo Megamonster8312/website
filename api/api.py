@@ -26,6 +26,7 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
 
+
 def get_db():
     return psycopg2.connect(NEON_DATABASE_URL, cursor_factory=RealDictCursor)
 
@@ -292,6 +293,7 @@ def get_recent_pastes(limit=20):
         return [dict(r) for r in cur.fetchall()]
     finally:
         cur.close(); conn.close()
+
 
 ### --- CSS ---
 CSS = """
@@ -832,7 +834,7 @@ def security_check():
     public_routes = [
         'login', 'api_status', 'static', 'logout', 'banned_page',
         'reset_password', 'api_messages', 'apply', 'application_status',
-        'api_games', 'api_users',
+        'api_games', 'api_users', 'raw_paste',
     ]
     if request.endpoint in public_routes:
         return None
@@ -1624,7 +1626,7 @@ def application_status():
     return render(body)
 
 
-# ── FIXED GAME CREATION: sets id manually and redirects to games list ──
+# ── GAME CREATION: sets id manually and redirects to games list ──
 @app.route('/create', methods=['GET', 'POST'])
 @app.route('/edit/<int:gid>', methods=['GET', 'POST'])
 def create_edit(gid=None):
@@ -1647,10 +1649,8 @@ def create_edit(gid=None):
             if gid is not None and g:
                 cur.execute("UPDATE games SET title=%s, thumb=%s, code=%s WHERE id=%s;", (title, thumb, code, gid))
             else:
-                # Get next ID manually (fixes missing serial issue)
                 cur.execute("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM games;")
                 next_id = cur.fetchone()['next_id']
-                # Calculate next position
                 cur.execute("SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM games;")
                 next_pos = cur.fetchone()['next_pos']
                 cur.execute(
@@ -1660,7 +1660,6 @@ def create_edit(gid=None):
             conn.commit()
         finally:
             cur.close(); conn.close()
-        # Redirect to games list after creation
         return redirect(url_for('games'))
 
     title_val = g['title'] if g else ''
@@ -1893,7 +1892,7 @@ def view_paste(paste_id):
         <div class="paste-content">{safe_content}</div>
         <div style="display:flex;gap:10px;margin-top:16px;">
             {owner_btns}
-            <a href="/paste/{paste_id}/raw" class="btn btn-secondary" target="_blank"><i class="fas fa-code"></i> Raw</a>
+            <a href="/paste/{paste_id}/raw" target="_blank" class="btn btn-secondary"><i class="fas fa-code"></i> Raw</a>
         </div>
     </div>'''
     return layout_page("Pastebin", content)
@@ -1978,12 +1977,10 @@ def delete_paste_route(paste_id):
 
 @app.route('/paste/<paste_id>/raw')
 def raw_paste(paste_id):
-    if 'u' not in session:
-        return "Unauthorized", 401
     paste = get_paste(paste_id)
     if not paste:
         return "Not found", 404
-    if paste['privacy'] == 'private' and paste['creator'] != session['u']:
+    if paste['privacy'] == 'private' and paste['creator'] != session.get('u'):
         return "Unauthorized", 401
     return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
