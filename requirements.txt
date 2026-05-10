@@ -1,5 +1,6 @@
-gunicorn
 Flask
-psycopg2-binary
+supabase
 requests
-werkzeug
+Werkzeug
+psycopg2-binary
+flask-limiter
