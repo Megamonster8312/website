@@ -2527,10 +2527,3 @@ def logout():
 
 
 application = app
-
-if __name__ == '__main__':
-    import sys
-    debug_mode = '--debug' in sys.argv
-    port = int(os.environ.get("PORT", 3000))
-    print(f"Starting on port {port}...")
-    app.run(debug=debug_mode, port=port, host='0.0.0.0')
