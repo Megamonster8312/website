@@ -8,6 +8,8 @@ from collections import defaultdict
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify
 from datetime import timedelta, datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
@@ -24,7 +26,15 @@ app.permanent_session_lifetime = timedelta(days=7)
 app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024 * 1024
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
-# Simple DDoS protection (no external library)
+# Rate limiting
+limiter = Limiter(
+    app=app,
+    key_func=get_remote_address,
+    default_limits=["200 per day", "50 per hour"],
+    storage_uri="memory://"
+)
+
+# DDoS protection - track requests per IP
 request_counts = defaultdict(list)
 BLOCK_THRESHOLD = 60
 BLOCK_WINDOW = 60
@@ -33,12 +43,17 @@ BLOCK_WINDOW = 60
 def block_ddos():
     if request.endpoint == 'raw_paste':
         return None
+    
     ip = request.remote_addr or '127.0.0.1'
     now = time.time()
+    
     request_counts[ip] = [t for t in request_counts[ip] if now - t < BLOCK_WINDOW]
+    
     if len(request_counts[ip]) >= BLOCK_THRESHOLD:
         return "Too many requests. Please slow down.", 429
+    
     request_counts[ip].append(now)
+    return None
 
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
@@ -46,9 +61,7 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 GAME_CREATION_COST = 240
 PASTE_CREATION_COST = 240
 
-# ----------------------------------------------------------------
-# DATABASE HELPERS
-# ----------------------------------------------------------------
+
 def get_db():
     return psycopg2.connect(NEON_DATABASE_URL, cursor_factory=RealDictCursor)
 
@@ -79,8 +92,7 @@ def add_currency(username, amount):
 def spend_currency(username, amount):
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("UPDATE users SET currency = currency - %s WHERE username = %s AND currency >= %s;",
-                    (amount, username, amount))
+        cur.execute("UPDATE users SET currency = currency - %s WHERE username = %s AND currency >= %s;", (amount, username, amount))
         conn.commit()
         return cur.rowcount > 0
     finally:
@@ -89,8 +101,10 @@ def spend_currency(username, amount):
 def create_promo_code(code, amount, max_uses=0, created_by=""):
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("INSERT INTO promo_codes (code, amount, max_uses, uses, created_by, created_at) VALUES (%s,%s,%s,0,%s,%s);",
-                    (code.upper(), amount, max_uses, created_by, time.time()))
+        cur.execute(
+            "INSERT INTO promo_codes (code, amount, max_uses, uses, created_by, created_at) VALUES (%s, %s, %s, 0, %s, %s);",
+            (code.upper(), amount, max_uses, created_by, time.time())
+        )
         conn.commit()
         return True
     except:
@@ -101,18 +115,23 @@ def create_promo_code(code, amount, max_uses=0, created_by=""):
 def redeem_promo_code(username, code):
     conn = get_db(); cur = conn.cursor()
     try:
+        # Check if code exists and is valid
         cur.execute("SELECT * FROM promo_codes WHERE code = %s;", (code.upper(),))
         promo = cur.fetchone()
         if not promo:
             return False, "Invalid promo code."
+        
         if promo['max_uses'] > 0 and promo['uses'] >= promo['max_uses']:
             return False, "This code has reached its maximum uses."
-        cur.execute("SELECT 1 FROM promo_redemptions WHERE username = %s AND code = %s;", (username, code.upper()))
+        
+        # Check if user already redeemed
+        cur.execute("SELECT * FROM promo_redemptions WHERE username = %s AND code = %s;", (username, code.upper()))
         if cur.fetchone():
             return False, "You have already redeemed this code."
+        
+        # Redeem
         cur.execute("UPDATE promo_codes SET uses = uses + 1 WHERE code = %s;", (code.upper(),))
-        cur.execute("INSERT INTO promo_redemptions (username, code, redeemed_at) VALUES (%s,%s,%s);",
-                    (username, code.upper(), time.time()))
+        cur.execute("INSERT INTO promo_redemptions (username, code, redeemed_at) VALUES (%s, %s, %s);", (username, code.upper(), time.time()))
         cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (promo['amount'], username))
         conn.commit()
         return True, promo['amount']
@@ -135,101 +154,6 @@ def delete_promo_code(code):
     finally:
         cur.close(); conn.close()
 
-# Frame functions
-def create_frame(creator, name, html_code, price):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("INSERT INTO frames (creator, name, html_code, price, listed, created_at) VALUES (%s,%s,%s,%s,TRUE,%s) RETURNING id;",
-                    (creator, name, html_code, price, time.time()))
-        frame_id = cur.fetchone()['id']
-        conn.commit()
-        return frame_id
-    finally:
-        cur.close(); conn.close()
-
-def get_frame(frame_id):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT * FROM frames WHERE id = %s;", (frame_id,))
-        row = cur.fetchone()
-        return dict(row) if row else None
-    finally:
-        cur.close(); conn.close()
-
-def get_shop_frames():
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT * FROM frames WHERE listed = TRUE ORDER BY created_at DESC;")
-        return [dict(r) for r in cur.fetchall()]
-    finally:
-        cur.close(); conn.close()
-
-def buy_frame(buyer, frame_id):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT price, creator FROM frames WHERE id = %s AND listed = TRUE;", (frame_id,))
-        frame = cur.fetchone()
-        if not frame:
-            return False
-        price = frame['price']
-        cur.execute("SELECT 1 FROM user_frames WHERE username = %s AND frame_id = %s;", (buyer, frame_id))
-        if cur.fetchone():
-            return False
-        cur.execute("SELECT currency FROM users WHERE username = %s FOR UPDATE;", (buyer,))
-        buyer_data = cur.fetchone()
-        if not buyer_data or buyer_data['currency'] < price:
-            return False
-        cur.execute("UPDATE users SET currency = currency - %s WHERE username = %s;", (price, buyer))
-        cur.execute("INSERT INTO user_frames (username, frame_id) VALUES (%s,%s);", (buyer, frame_id))
-        cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (price, frame['creator']))
-        conn.commit()
-        return True
-    finally:
-        cur.close(); conn.close()
-
-def equip_frame(username, frame_id):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT 1 FROM user_frames WHERE username = %s AND frame_id = %s;", (username, frame_id))
-        if not cur.fetchone():
-            return False
-        cur.execute("UPDATE users SET equipped_frame = %s WHERE username = %s;", (frame_id, username))
-        conn.commit()
-        return True
-    finally:
-        cur.close(); conn.close()
-
-def unequip_frame(username):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("UPDATE users SET equipped_frame = NULL WHERE username = %s;", (username,))
-        conn.commit()
-    finally:
-        cur.close(); conn.close()
-
-def get_equipped_frame(username):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT equipped_frame FROM users WHERE username = %s;", (username,))
-        user_row = cur.fetchone()
-        if not user_row or not user_row['equipped_frame']:
-            return None
-        frame_id = user_row['equipped_frame']
-        cur.execute("SELECT * FROM frames WHERE id = %s;", (frame_id,))
-        row = cur.fetchone()
-        return dict(row) if row else None
-    finally:
-        cur.close(); conn.close()
-
-def get_user_frames(username):
-    conn = get_db(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT f.* FROM frames f JOIN user_frames uf ON f.id = uf.frame_id WHERE uf.username = %s ORDER BY f.created_at DESC;", (username,))
-        return [dict(r) for r in cur.fetchall()]
-    finally:
-        cur.close(); conn.close()
-
-# (other existing helpers: get_roblox_avatar_url, get_user, get_all_users, etc.)
 def get_roblox_avatar_url(username):
     if not username:
         return DEFAULT_PROFILE_PIC
@@ -286,6 +210,14 @@ def get_all_games(limit=None, offset=0):
     finally:
         cur.close(); conn.close()
 
+def get_games_count():
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) as cnt FROM games;")
+        return cur.fetchone()['cnt']
+    finally:
+        cur.close(); conn.close()
+
 def get_game(gid):
     conn = get_db(); cur = conn.cursor()
     try:
@@ -307,8 +239,10 @@ def get_setting(key, default=""):
 def set_setting(key, value):
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("INSERT INTO settings (key, value) VALUES (%s,%s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;",
-                    (key, value))
+        cur.execute(
+            "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;",
+            (key, value)
+        )
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -320,6 +254,11 @@ def is_admin(username):
 def get_display_name(username):
     user = get_user(username)
     return user.get('display_name', username) if user else username
+
+def get_pfp(username):
+    user = get_user(username)
+    rbx = user.get('rbx') if user else None
+    return get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
 
 def count_pending_applications():
     conn = get_db(); cur = conn.cursor()
@@ -403,8 +342,10 @@ def create_paste(creator, title, content, privacy, expires_at=0, password=None):
         password = hash_password(password)
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("INSERT INTO pastes (id, creator, title, content, created_at, expires_at, privacy, password, views) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,0);",
-                    (paste_id, creator, title, content, time.time(), expires_at, privacy, password))
+        cur.execute(
+            "INSERT INTO pastes (id, creator, title, content, created_at, expires_at, privacy, password, views) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,0);",
+            (paste_id, creator, title, content, time.time(), expires_at, privacy, password)
+        )
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -430,11 +371,15 @@ def update_paste(paste_id, title, content, privacy, expires_at=0, password=None)
     conn = get_db(); cur = conn.cursor()
     try:
         if password is not None:
-            cur.execute("UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s, password=%s WHERE id=%s;",
-                        (title, content, privacy, expires_at, hash_password(password) if password else None, paste_id))
+            cur.execute(
+                "UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s, password=%s WHERE id=%s;",
+                (title, content, privacy, expires_at, hash_password(password) if password else None, paste_id)
+            )
         else:
-            cur.execute("UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s WHERE id=%s;",
-                        (title, content, privacy, expires_at, paste_id))
+            cur.execute(
+                "UPDATE pastes SET title=%s, content=%s, privacy=%s, expires_at=%s WHERE id=%s;",
+                (title, content, privacy, expires_at, paste_id)
+            )
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -458,17 +403,19 @@ def get_user_pastes(username):
 def get_recent_pastes(limit=20):
     conn = get_db(); cur = conn.cursor()
     try:
-        cur.execute("SELECT * FROM pastes WHERE privacy IN ('public','unlisted') AND (expires_at = 0 OR expires_at > %s) ORDER BY created_at DESC LIMIT %s;",
-                    (int(time.time()), limit))
+        cur.execute(
+            "SELECT * FROM pastes WHERE privacy IN ('public','unlisted') AND (expires_at = 0 OR expires_at > %s) ORDER BY created_at DESC LIMIT %s;",
+            (int(time.time()), limit)
+        )
         return [dict(r) for r in cur.fetchall()]
     finally:
         cur.close(); conn.close()
 
-# ----------------------------------------------------------------
-# CSS (unchanged – same as before, huge block)
-# ----------------------------------------------------------------
+
+### --- CSS ---
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
 :root {
     --bg-primary: #111111;
     --bg-secondary: #1a1a1a;
@@ -494,7 +441,9 @@ CSS = """
     --shadow: 0 2px 8px rgba(0,0,0,0.4);
     --shadow-lg: 0 8px 24px rgba(0,0,0,0.5);
 }
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
+
 body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     background: var(--bg-primary);
@@ -506,6 +455,7 @@ body {
     font-size: 14px;
     line-height: 1.5;
 }
+
 body::before {
     content: '';
     position: fixed;
@@ -515,6 +465,7 @@ body::before {
     z-index: 0;
     opacity: 0.4;
 }
+
 .header {
     background: #0d0d0d;
     border-bottom: 1px solid var(--border);
@@ -528,18 +479,47 @@ body::before {
     z-index: 100;
     animation: slideDown 0.3s ease;
 }
+
 @keyframes slideDown {
     from { transform: translateY(-100%); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
 }
-.logo { display: flex; align-items: center; gap: 8px; }
-.logo-dot { width: 7px; height: 7px; background: var(--text-primary); border-radius: 50%; animation: pulse 2.5s ease infinite; }
-.logo-dot-2 { width: 5px; height: 5px; background: var(--text-muted); border-radius: 50%; animation: pulse 2.5s ease infinite 0.4s; }
-.logo-dot-3 { width: 3px; height: 3px; background: var(--border-hover); border-radius: 50%; animation: pulse 2.5s ease infinite 0.8s; }
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.logo-dot {
+    width: 7px;
+    height: 7px;
+    background: var(--text-primary);
+    border-radius: 50%;
+    animation: pulse 2.5s ease infinite;
+}
+
+.logo-dot-2 {
+    width: 5px;
+    height: 5px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    animation: pulse 2.5s ease infinite 0.4s;
+}
+
+.logo-dot-3 {
+    width: 3px;
+    height: 3px;
+    background: var(--border-hover);
+    border-radius: 50%;
+    animation: pulse 2.5s ease infinite 0.8s;
+}
+
 @keyframes pulse {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.3; transform: scale(0.7); }
 }
+
 .user-info {
     display: flex;
     align-items: center;
@@ -551,14 +531,24 @@ body::before {
     border: 1px solid var(--border);
     transition: var(--transition);
 }
+
 .user-info:hover {
     background: var(--bg-card);
     border-color: var(--border-hover);
     transform: translateY(-1px);
     box-shadow: var(--shadow);
 }
-.user-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border-hover); }
+
+.user-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid var(--border-hover);
+}
+
 .username { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+
 .currency-badge {
     display: inline-flex;
     align-items: center;
@@ -572,6 +562,7 @@ body::before {
     color: var(--warning);
     margin-right: 10px;
 }
+
 .announcement {
     background: #0d0d0d;
     color: var(--text-secondary);
@@ -581,8 +572,11 @@ body::before {
     border-bottom: 1px solid var(--border);
     letter-spacing: 0.3px;
 }
+
 .announcement i { margin-right: 6px; color: var(--text-muted); }
+
 .layout { display: flex; flex: 1; overflow: hidden; position: relative; z-index: 1; }
+
 .sidebar {
     width: var(--sidebar-width);
     background: #0d0d0d;
@@ -594,10 +588,12 @@ body::before {
     top: var(--header-height);
     animation: slideRight 0.3s ease;
 }
+
 @keyframes slideRight {
     from { transform: translateX(-20px); opacity: 0; }
     to { transform: translateX(0); opacity: 1; }
 }
+
 .nav-section {
     font-size: 10px;
     font-weight: 700;
@@ -607,7 +603,9 @@ body::before {
     padding: 0 10px;
     margin: 16px 0 6px 0;
 }
+
 .nav-section:first-child { margin-top: 0; }
+
 .nav-item {
     display: flex;
     align-items: center;
@@ -622,13 +620,17 @@ body::before {
     transition: var(--transition);
     position: relative;
 }
+
 .nav-item i { width: 16px; font-size: 13px; text-align: center; transition: var(--transition); }
+
 .nav-item:hover { background: var(--bg-secondary); color: var(--text-primary); }
+
 .nav-item.active {
     background: var(--bg-secondary);
     color: var(--text-primary);
     border-left: 2px solid var(--text-primary);
 }
+
 .pending-dot {
     position: absolute;
     top: 10px;
@@ -639,10 +641,14 @@ body::before {
     border-radius: 50%;
     animation: blink 1.5s ease infinite;
 }
+
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
 .divider { height: 1px; background: var(--border); margin: 16px 0; }
+
 .logout-item { color: var(--danger); }
 .logout-item:hover { background: rgba(224,85,85,0.08); color: var(--danger); }
+
 .main-content {
     flex: 1;
     overflow-y: auto;
@@ -650,10 +656,12 @@ body::before {
     background: var(--bg-primary);
     animation: fadeIn 0.3s ease;
 }
+
 @keyframes fadeIn {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
 }
+
 .card {
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -664,11 +672,14 @@ body::before {
     box-shadow: var(--shadow);
     animation: cardIn 0.3s ease both;
 }
+
 @keyframes cardIn {
     from { opacity: 0; transform: translateY(12px) scale(0.99); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
+
 .card:hover { border-color: var(--border-hover); background: var(--bg-card-hover); box-shadow: var(--shadow-lg); }
+
 .page-title {
     font-size: 20px;
     font-weight: 700;
@@ -679,8 +690,16 @@ body::before {
     gap: 10px;
     letter-spacing: -0.3px;
 }
+
 .page-title i { color: var(--accent-dim); font-size: 18px; }
-.welcome-card { text-align: center; max-width: 560px; margin: 40px auto; padding: 48px 40px; }
+
+.welcome-card {
+    text-align: center;
+    max-width: 560px;
+    margin: 40px auto;
+    padding: 48px 40px;
+}
+
 .welcome-icon {
     font-size: 48px;
     color: var(--accent-dim);
@@ -688,10 +707,14 @@ body::before {
     display: inline-block;
     animation: float 4s ease-in-out infinite;
 }
+
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+
 .welcome-title { font-size: 26px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px; letter-spacing: -0.5px; }
 .welcome-text { color: var(--text-secondary); font-size: 14px; line-height: 1.7; }
+
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+
 .game-card {
     cursor: pointer;
     overflow: hidden;
@@ -701,14 +724,18 @@ body::before {
     border-radius: var(--radius-lg);
     transition: var(--transition);
 }
+
 .game-card:hover { border-color: var(--border-hover); transform: translateY(-3px); box-shadow: var(--shadow-lg); background: var(--bg-card-hover); }
+
 .media-preview { width: 100%; height: 148px; object-fit: cover; background: var(--bg-secondary); transition: var(--transition); }
 .media-title { font-size: 14px; font-weight: 600; margin: 12px 14px 4px 14px; color: var(--text-primary); }
 .media-creator { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; padding: 0 14px 14px 14px; }
 .manage-link { display: inline-block; margin: 4px 14px 12px 14px; font-size: 12px; color: var(--text-secondary); text-decoration: none; font-weight: 500; transition: var(--transition); }
 .manage-link:hover { color: var(--text-primary); }
+
 .form-group { margin-bottom: 16px; }
 label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+
 input, textarea, select {
     width: 100%;
     padding: 10px 14px;
@@ -721,13 +748,16 @@ input, textarea, select {
     font-family: inherit;
     outline: none;
 }
+
 input:focus, textarea:focus, select:focus {
     border-color: var(--border-hover);
     background: var(--bg-secondary);
     box-shadow: 0 0 0 3px rgba(255,255,255,0.04);
 }
+
 textarea { resize: vertical; min-height: 90px; }
 select option { background: var(--bg-secondary); }
+
 .btn {
     padding: 9px 18px;
     border: 1px solid transparent;
@@ -744,6 +774,7 @@ select option { background: var(--bg-secondary); }
     font-family: inherit;
     letter-spacing: 0.2px;
 }
+
 .btn-primary { background: var(--text-primary); color: var(--bg-primary); border-color: var(--text-primary); }
 .btn-primary:hover { background: #cccccc; border-color: #cccccc; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,255,255,0.1); }
 .btn-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
@@ -754,8 +785,19 @@ select option { background: var(--bg-secondary); }
 .btn-success:hover { background: var(--success); color: white; transform: translateY(-1px); }
 .btn-ghost { background: transparent; color: var(--text-muted); border-color: transparent; font-size: 12px; padding: 6px 10px; }
 .btn-ghost:hover { color: var(--text-secondary); background: var(--bg-secondary); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
-.search-bar { position: relative; flex: 1; max-width: 280px; }
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+.search-bar {
+    position: relative;
+    flex: 1;
+    max-width: 280px;
+}
+
 .search-bar i {
     position: absolute;
     left: 12px;
@@ -765,58 +807,112 @@ select option { background: var(--bg-secondary); }
     font-size: 12px;
     pointer-events: none;
 }
-.search-bar input { padding-left: 34px; height: 38px; }
-.search-count { font-size: 12px; color: var(--text-muted); margin-top: 10px; min-height: 18px; }
+
+.search-bar input {
+    padding-left: 34px;
+    height: 38px;
+}
+
+.search-count {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 10px;
+    min-height: 18px;
+}
+
 .table-container { overflow-x: auto; margin-top: 12px; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
 td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-primary); font-size: 13px; }
 tr:last-child td { border-bottom: none; }
 tr:hover td { background: rgba(255,255,255,0.02); }
+
 .status-banned { color: var(--danger); font-weight: 600; }
 .status-active { color: var(--success); font-weight: 600; }
 .status-admin { color: var(--accent-dim); font-weight: 600; }
+
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
 .badge-admin { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); }
 .badge-danger { background: rgba(224,85,85,0.1); color: var(--danger); border: 1px solid rgba(224,85,85,0.2); }
 .badge-success { background: rgba(85,176,85,0.1); color: var(--success); border: 1px solid rgba(85,176,85,0.2); }
 .badge-warning { background: rgba(192,144,64,0.1); color: var(--warning); border: 1px solid rgba(192,144,64,0.2); }
+
 .ban-notice { max-width: 480px; margin: 80px auto; padding: 40px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; box-shadow: var(--shadow-lg); }
 .ban-notice i { font-size: 48px; margin-bottom: 16px; color: var(--danger); }
 .ban-notice h1 { font-size: 24px; margin-bottom: 16px; color: var(--danger); }
 .ban-notice p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 6px; font-size: 13px; }
 .ban-notice hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+
 .application-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; animation: cardIn 0.3s ease both; }
 .application-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .application-actions { display: flex; gap: 10px; margin-top: 12px; }
-.profile-header { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 0; }
+
+/* --- PROFILE --- */
+.profile-header {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: 0;
+}
+
 .profile-avatar-wrap { position: relative; flex-shrink: 0; }
-.profile-avatar { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-hover); transition: var(--transition); display: block; }
+
+.profile-avatar {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--border-hover);
+    transition: var(--transition);
+    display: block;
+}
+
 .profile-avatar:hover { border-color: var(--accent-dim); }
-.online-indicator { position: absolute; bottom: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg-card); }
+
+.online-indicator {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--bg-card);
+}
+
 .online-indicator.online { background: var(--success); }
 .online-indicator.offline { background: var(--text-muted); }
+
 .profile-info { flex: 1; min-width: 200px; }
 .profile-name { font-size: 22px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .profile-handle { font-size: 13px; color: var(--text-secondary); margin-bottom: 2px; display: flex; align-items: center; gap: 6px; }
 .profile-meta { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
 .profile-meta-item { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
+
 .about-section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
 .about-text { font-size: 14px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
 .about-empty { font-size: 13px; color: var(--text-muted); font-style: italic; }
+
 .about-edit-form { margin-top: 12px; }
 .about-edit-form textarea { min-height: 80px; font-size: 13px; }
+
 .admin-form-group { margin-bottom: 12px; }
 .admin-form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .admin-form-row input, .admin-form-row select { flex: 1; min-width: 120px; }
+
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+
 .paste-content { font-family: 'Courier New', Courier, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; color: var(--text-secondary); background: var(--bg-input); padding: 16px; border-radius: var(--radius); border: 1px solid var(--border); margin-top: 12px; }
 .code-editor { font-family: 'Courier New', Courier, monospace; width: 100%; height: 400px; padding: 14px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; color: var(--text-primary); font-size: 13px; }
+
 .empty-state { text-align: center; padding: 48px 24px; color: var(--text-secondary); }
 .empty-state i { font-size: 40px; color: var(--text-muted); margin-bottom: 12px; display: block; }
 .empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
 .empty-state p { font-size: 13px; color: var(--text-muted); }
+
 .load-more { display: flex; justify-content: center; margin-top: 20px; }
+
+/* Spinner for async load */
 .spinner {
     width: 20px; height: 20px;
     border: 2px solid var(--border);
@@ -826,10 +922,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     display: inline-block;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+
 @media (max-width: 768px) {
     :root { --sidebar-width: 56px; --header-height: 56px; }
     .sidebar { padding: 16px 8px; }
@@ -850,6 +948,7 @@ setInterval(function(){
         if(d.banned) { window.location.href = '/banned'; }
     }).catch(()=>{});
 }, 5000);
+
 document.addEventListener('DOMContentLoaded', function() {
     const cards = document.querySelectorAll('.card, .game-card, .application-card');
     cards.forEach((el, i) => {
@@ -865,9 +964,7 @@ def render(body, extra_css=""):
     return BASE.format(fa=FA, css=CSS + extra_css, live=LIVE_JS, body=body)
 
 
-# ----------------------------------------------------------------
-# MIDDLEWARE
-# ----------------------------------------------------------------
+### --- MIDDLEWARE ---
 @app.before_request
 def security_check():
     u = session.get('u')
@@ -896,6 +993,7 @@ def security_check():
 
 
 @app.route('/api/status')
+@limiter.limit("30 per minute")
 def api_status():
     u = session.get('u', '')
     banned, _ = is_banned(u) if u else (False, None)
@@ -903,6 +1001,7 @@ def api_status():
 
 
 @app.route('/api/games')
+@limiter.limit("10 per minute")
 def api_games():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
@@ -949,6 +1048,7 @@ def api_games():
 
 
 @app.route('/api/users')
+@limiter.limit("5 per minute")
 def api_users():
     if 'u' not in session:
         return jsonify({'error': 'Not logged in'}), 401
@@ -1004,8 +1104,7 @@ def get_layout(active):
     ann_html = f'<div class="announcement"><i class="fas fa-circle" style="font-size:6px;"></i> {ann}</div>' if ann else ''
 
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"),
-            ("/pastebin", "Pastebin", "fa-paste"), ("/shop", "Shop", "fa-store"),
-            ("/redeem", "Redeem", "fa-ticket"),
+            ("/pastebin", "Pastebin", "fa-paste"), ("/redeem", "Redeem", "fa-ticket"),
             ("/chat", "Chat", "fa-comments"),
             ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus")]
     if is_user_admin:
@@ -1041,9 +1140,7 @@ def layout_page(active, content):
     return render(body)
 
 
-# ----------------------------------------------------------------
-# ALL ROUTES (complete)
-# ----------------------------------------------------------------
+### --- ROUTES ---
 
 @app.route('/')
 def home():
@@ -1064,165 +1161,7 @@ def home():
     return layout_page("Dashboard", content)
 
 
-# SHOP ROUTES
-@app.route('/shop')
-def shop():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-    frames = get_shop_frames()
-    currency = get_user_currency(u)
-
-    frame_cards = ""
-    for f in frames:
-        owned = False
-        conn = get_db(); cur = conn.cursor()
-        try:
-            cur.execute("SELECT 1 FROM user_frames WHERE username = %s AND frame_id = %s;", (u, f['id']))
-            owned = cur.fetchone() is not None
-        finally:
-            cur.close(); conn.close()
-
-        buy_btn = ""
-        if not owned and f['creator'] != u:
-            can_buy = currency >= f['price']
-            buy_btn = f'''
-            <form method="post" action="/shop/buy/{f['id']}" style="margin-top:8px;">
-                <button type="submit" class="btn btn-primary" {'disabled' if not can_buy else ''}>
-                    Buy for {f['price']:,} <i class="fas fa-coins"></i>
-                </button>
-            </form>'''
-        elif owned:
-            buy_btn = '<span class="badge badge-success" style="margin-top:8px;">Owned</span>'
-
-        frame_cards += f'''
-        <div class="game-card" style="cursor:default;">
-            <div style="height:100px;display:flex;align-items:center;justify-content:center;background:var(--bg-secondary);">
-                <iframe srcdoc="{f['html_code'].replace('{avatar_url}', DEFAULT_PROFILE_PIC).replace('"', '&quot;')}" 
-                        style="width:100%;height:100%;border:none;pointer-events:none;" sandbox="allow-same-origin"></iframe>
-            </div>
-            <div class="media-title">{f['name']}</div>
-            <div class="media-creator">by {get_display_name(f['creator'])}</div>
-            <div style="padding:0 14px 12px;">
-                <span style="color:var(--warning);font-weight:600;">{f['price']:,} <i class="fas fa-coins"></i></span>
-                {buy_btn}
-            </div>
-        </div>'''
-
-    content = f'''
-    <div class="section-header">
-        <div class="page-title"><i class="fas fa-store"></i> Shop</div>
-        <div style="display:flex;gap:10px;">
-            <a href="/shop/my" class="btn btn-secondary"><i class="fas fa-box"></i> My Frames</a>
-            <a href="/shop/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Frame</a>
-        </div>
-    </div>
-    <div class="grid">
-        {frame_cards}
-    </div>
-    {'' if frames else '<div class="empty-state"><i class="fas fa-store-slash"></i><h3>No frames listed</h3><p>Be the first to create one!</p></div>'}
-    '''
-    return layout_page("Shop", content)
-
-
-@app.route('/shop/create', methods=['GET', 'POST'])
-def create_frame_route():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-
-    if request.method == 'POST':
-        name = request.form.get('name', '').strip()
-        html_code = request.form.get('html_code', '').strip()
-        price = int(request.form.get('price', 0))
-
-        if not name or not html_code or price < 1:
-            return layout_page("Shop", '<div class="card"><div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Invalid input</h3><p>All fields are required and price must be positive.</p></div></div>')
-
-        create_frame(u, name, html_code, price)
-        return redirect(url_for('shop'))
-
-    content = '''
-    <div class="page-title"><i class="fas fa-plus"></i> Create Frame</div>
-    <div class="card">
-        <form method="post">
-            <div class="form-group"><label>Frame Name</label><input name="name" placeholder="e.g. Golden Ring" required></div>
-            <div class="form-group"><label>HTML Code</label>
-                <textarea name="html_code" class="code-editor" placeholder="Use {avatar_url} to place the avatar image." required></textarea>
-                <p style="font-size:11px;color:var(--text-muted);margin-top:4px;">Example: <code>&lt;div style="border:3px solid gold;padding:5px;display:inline-block;"&gt;&lt;img src="{avatar_url}" width="96"&gt;&lt;/div&gt;</code></p>
-            </div>
-            <div class="form-group"><label>Price (coins)</label><input type="number" name="price" placeholder="100" min="1" required></div>
-            <button type="submit" class="btn btn-primary">List for Sale</button>
-            <a href="/shop" class="btn btn-secondary">Cancel</a>
-        </form>
-    </div>'''
-    return layout_page("Shop", content)
-
-
-@app.route('/shop/buy/<int:frame_id>', methods=['POST'])
-def buy_frame_route(frame_id):
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-    buy_frame(u, frame_id)
-    return redirect(url_for('shop'))
-
-
-@app.route('/shop/my')
-def my_frames():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-    frames = get_user_frames(u)
-    equipped = get_equipped_frame(u)
-    equipped_id = equipped['id'] if equipped else None
-
-    rows = ""
-    for f in frames:
-        is_equipped = f['id'] == equipped_id
-        action = ""
-        if is_equipped:
-            action = '<span class="badge badge-success">Equipped</span> <a href="/shop/unequip" class="btn btn-ghost">Remove</a>'
-        else:
-            action = f'<a href="/shop/equip/{f["id"]}" class="btn btn-primary">Equip</a>'
-
-        rows += f'''
-        <tr>
-            <td>{f['name']}</td>
-            <td>{f['price']:,}</td>
-            <td>{action}</td>
-        </tr>'''
-
-    content = f'''
-    <div class="section-header">
-        <div class="page-title"><i class="fas fa-box"></i> My Frames</div>
-        <a href="/shop" class="btn btn-secondary"><i class="fas fa-store"></i> Back to Shop</a>
-    </div>
-    <div class="card">
-        {f'<div class="table-container"><table><thead><tr><th>Name</th><th>Price</th><th>Action</th></tr></thead><tbody>{rows}</tbody></table></div>' if frames else '<div class="empty-state"><i class="fas fa-box-open"></i><h3>No frames owned</h3><p>Visit the shop to buy some!</p></div>'}
-    </div>'''
-    return layout_page("Shop", content)
-
-
-@app.route('/shop/equip/<int:frame_id>')
-def equip_frame_route(frame_id):
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-    equip_frame(u, frame_id)
-    return redirect(url_for('my_frames'))
-
-
-@app.route('/shop/unequip')
-def unequip_frame_route():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    u = session['u']
-    unequip_frame(u)
-    return redirect(url_for('my_frames'))
-
-
-# REDEEM
+# ── REDEEM ROUTE ──
 @app.route('/redeem', methods=['GET', 'POST'])
 def redeem():
     if 'u' not in session:
@@ -1231,7 +1170,7 @@ def redeem():
     currency = get_user_currency(u)
     message = ""
     msg_type = ""
-
+    
     if request.method == 'POST':
         code = request.form.get('code', '').strip()
         if code:
@@ -1243,12 +1182,12 @@ def redeem():
             else:
                 message = result
                 msg_type = "error"
-
+    
     msg_html = ''
     if message:
         color = 'var(--success)' if msg_type == 'success' else 'var(--danger)'
         msg_html = f'<div style="padding:10px;margin-bottom:16px;background:rgba({ "85,176,85" if msg_type == "success" else "224,85,85" },0.1);border:1px solid {color};border-radius:var(--radius);color:{color};font-size:13px;">{message}</div>'
-
+    
     content = f'''
     <div class="page-title"><i class="fas fa-ticket"></i> Redeem Code</div>
     <div class="card" style="max-width:500px;">
@@ -1269,13 +1208,14 @@ def redeem():
     return layout_page("Redeem", content)
 
 
-# GAMES
 @app.route('/games')
 def games():
     if 'u' not in session:
         return redirect(url_for('login'))
+
     DEFAULT_THUMB = DEFAULT_GAME_THUMB
-    DEFAULT_PFP = DEFAULT_PROFILE_PIC
+    DEFAULT_PFP   = DEFAULT_PROFILE_PIC
+
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
@@ -1299,17 +1239,20 @@ def games():
             <i class="fas fa-chevron-down"></i> Load More
         </button>
     </div>
+
     <script>
     const DEFAULT_THUMB = '{DEFAULT_THUMB}';
-    const DEFAULT_PFP = '{DEFAULT_PFP}';
+    const DEFAULT_PFP   = '{DEFAULT_PFP}';
     const LIMIT = 5;
     let offset = 0;
-    let total = 0;
-    let query = '';
+    let total  = 0;
+    let query  = '';
     let loading = false;
 
     function escHtml(s) {{
-        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return String(s)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }}
 
     function buildCard(g) {{
@@ -1326,9 +1269,12 @@ def games():
             </div>` : '';
         return `
         <div class="game-card" onclick="location.href='/play/${{g.id}}'">
-            <img src="${{escHtml(g.thumb)}}" class="media-preview" onerror="this.src='${{DEFAULT_THUMB}}'">
+            <img src="${{escHtml(g.thumb)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_THUMB}}'">
             <div class="media-title">${{escHtml(g.title)}}</div>
-            <div class="media-creator"><i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}</div>
+            <div class="media-creator">
+                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
+            </div>
             ${{editLinks}}
         </div>`;
     }}
@@ -1338,20 +1284,24 @@ def games():
         loading = true;
         const btn = document.getElementById('load-more-btn');
         if (btn) btn.innerHTML = '<span class="spinner"></span>';
+
         try {{
             const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
             const res = await fetch(url);
             const data = await res.json();
             total = data.total;
-            const grid = document.getElementById('games-grid');
+
+            const grid  = document.getElementById('games-grid');
             const empty = document.getElementById('games-empty');
-            const wrap = document.getElementById('load-more-wrap');
+            const wrap  = document.getElementById('load-more-wrap');
             const count = document.getElementById('game-count');
+
             if (!append) grid.innerHTML = '';
+
             if (data.games.length === 0 && !append) {{
                 empty.style.display = '';
-                wrap.style.display = 'none';
-                count.textContent = query ? `No results for "${{query}}"` : '';
+                wrap.style.display  = 'none';
+                count.textContent   = query ? `No results for "${{query}}"` : '';
             }} else {{
                 empty.style.display = 'none';
                 data.games.forEach(g => {{
@@ -1360,23 +1310,35 @@ def games():
                     grid.appendChild(div.firstElementChild);
                 }});
                 offset += data.games.length;
+
                 const showing = Math.min(offset, total);
-                count.textContent = query ? `${{showing}} of ${{total}} result${{total !== 1 ? 's' : ''}} for "${{query}}"` : `Showing ${{showing}} of ${{total}} game${{total !== 1 ? 's' : ''}}`;
+                count.textContent = query
+                    ? `${{showing}} of ${{total}} result${{total !== 1 ? 's' : ''}} for "${{query}}"`
+                    : `Showing ${{showing}} of ${{total}} game${{total !== 1 ? 's' : ''}}`;
+
                 wrap.style.display = offset < total ? 'flex' : 'none';
             }}
-        }} catch(e) {{ console.error('Failed to load games:', e); }} finally {{
+        }} catch(e) {{
+            console.error('Failed to load games:', e);
+        }} finally {{
             loading = false;
             if (btn) btn.innerHTML = '<i class="fas fa-chevron-down"></i> Load More';
         }}
     }}
 
-    function loadMoreGames() {{ fetchGames(true); }}
+    function loadMoreGames() {{
+        fetchGames(true);
+    }}
 
     let searchTimer = null;
     document.getElementById('game-search').addEventListener('input', function() {{
         clearTimeout(searchTimer);
         const val = this.value.trim();
-        searchTimer = setTimeout(() => {{ query = val; offset = 0; fetchGames(false); }}, 280);
+        searchTimer = setTimeout(() => {{
+            query  = val;
+            offset = 0;
+            fetchGames(false);
+        }}, 280);
     }});
 
     fetchGames(false);
@@ -1411,8 +1373,8 @@ def profile(name):
     if not target:
         return "User not found", 404
 
-    is_own = current_user == name
-    if request.method == 'POST' and is_own:
+    is_own_profile = current_user == name
+    if request.method == 'POST' and is_own_profile:
         new_about = request.form.get('about', '').strip()
         conn = get_db(); cur = conn.cursor()
         try:
@@ -1425,22 +1387,17 @@ def profile(name):
     rbx = target.get('rbx')
     full_avatar = get_roblox_avatar_url(rbx) if rbx else DEFAULT_PROFILE_PIC
     admin_badge = '<span class="badge badge-admin"><i class="fas fa-crown"></i> Admin</span>' if target.get('is_admin') else ''
-    last_seen_ts = target.get('last_online')
-    last_seen_str = format_last_online(last_seen_ts)
-    online = last_seen_ts and (time.time() - float(last_seen_ts)) < 180
+
+    last_online_ts = target.get('last_online')
+    last_online_str = format_last_online(last_online_ts)
+    is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
+    online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
+
     about_text = target.get('about', '') or ''
     import html as html_module
     safe_about = html_module.escape(about_text)
 
-    # frame
-    equipped_frame = get_equipped_frame(name)
-    if equipped_frame:
-        frame_code = equipped_frame['html_code'].replace('{avatar_url}', full_avatar)
-        frame_html = f'<div class="profile-avatar-wrap"><iframe srcdoc="{frame_code.replace(chr(34), "&quot;")}" style="width:120px;height:120px;border:none;overflow:hidden;" sandbox="allow-same-origin"></iframe></div>'
-    else:
-        frame_html = f'<div class="profile-avatar-wrap"><img src="{full_avatar}" class="profile-avatar" onerror="this.src=\'{DEFAULT_PROFILE_PIC}\'"></div>'
-
-    if is_own:
+    if is_own_profile:
         about_block = f'''
         <div class="about-section">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -1475,13 +1432,15 @@ def profile(name):
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
     <div class="card">
         <div class="profile-header">
-            {frame_html}
+            <div class="profile-avatar-wrap">
+                <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+            </div>
             <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
                 <div class="profile-handle"><i class="fas fa-at" style="width:14px;"></i> {name}</div>
                 <div class="profile-handle"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
                 <div class="profile-meta">
-                    <div class="profile-meta-item"><i class="fas fa-circle" style="font-size:8px;color:{'var(--success)' if online else 'var(--text-muted)'};"></i> {'Online' if online else f'Last seen {last_seen_str}'}</div>
+                    <div class="profile-meta-item"><i class="fas fa-circle" style="font-size:8px;color:{'var(--success)' if is_online else 'var(--text-muted)'};"></i> {online_status}</div>
                 </div>
             </div>
         </div>
@@ -1494,7 +1453,9 @@ def profile(name):
 def users():
     if 'u' not in session:
         return redirect(url_for('login'))
+
     DEFAULT_PFP = DEFAULT_PROFILE_PIC
+
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-users"></i> Community</div>
@@ -1510,30 +1471,56 @@ def users():
         <h3>No users found</h3>
         <p>Try a different search term.</p>
     </div>
+
     <script>
     const DEFAULT_PFP = '{DEFAULT_PFP}';
     let allUsers = [];
-    function escHtml(s) {{ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }}
+
+    function escHtml(s) {{
+        return String(s)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }}
+
     function buildUserCard(u) {{
-        const adminBadge = u.is_admin ? '<span class="badge badge-admin" style="margin-left:6px;"><i class="fas fa-crown"></i> Admin</span>' : '';
-        const banTag = u.banned ? '<div style="padding:0 14px 12px;"><span class="badge badge-danger">Suspended</span></div>' : '';
-        const onlineDot = u.online ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:4px;vertical-align:middle;"></span>' : '';
-        return `<div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
-            <img src="${{escHtml(u.pfp)}}" class="media-preview" onerror="this.src='${{DEFAULT_PFP}}'">
-            <div class="media-title">${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}</div>
-            <div class="media-creator"><i class="fas fa-at"></i> ${{escHtml(u.username)}}</div>
-            <div class="media-creator"><strong>(R):</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Unlinked'}}</div>
+        const adminBadge = u.is_admin
+            ? `<span class="badge badge-admin" style="margin-left:6px;">
+                <i class="fas fa-crown"></i> Admin</span>`
+            : '';
+        const banTag = u.banned
+            ? `<div style="padding:0 14px 12px;">
+                <span class="badge badge-danger">Suspended</span></div>`
+            : '';
+        const onlineDot = u.online
+            ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;
+                background:var(--success);margin-right:4px;vertical-align:middle;"></span>`
+            : '';
+        return `
+        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
+            <img src="${{escHtml(u.pfp)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_PFP}}'">
+            <div class="media-title">
+                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
+            </div>
+            <div class="media-creator" style="padding-bottom:2px;">
+                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
+            </div>
+            <div class="media-creator" style="padding-top:0;padding-bottom:0;">
+                <strong>(R):</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Unlinked'}}
+            </div>
             ${{banTag}}
         </div>`;
     }}
+
     function renderUsers(list) {{
-        const grid = document.getElementById('users-grid');
+        const grid  = document.getElementById('users-grid');
         const empty = document.getElementById('users-empty');
         const count = document.getElementById('user-count');
         grid.innerHTML = '';
+
         if (list.length === 0) {{
             empty.style.display = '';
-            count.textContent = '';
+            count.textContent   = '';
         }} else {{
             empty.style.display = 'none';
             list.forEach(u => {{
@@ -1542,20 +1529,37 @@ def users():
                 grid.appendChild(div.firstElementChild);
             }});
             const q = document.getElementById('user-search').value.trim();
-            count.textContent = q ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"` : `${{list.length}} member${{list.length !== 1 ? 's' : ''}}`;
+            count.textContent = q
+                ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"`
+                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}}`;
         }}
     }}
+
     function filterUsers(q) {{
         if (!q) return allUsers;
         const lq = q.toLowerCase();
-        return allUsers.filter(u => u.username.toLowerCase().includes(lq) || u.display_name.toLowerCase().includes(lq) || (u.rbx && u.rbx.toLowerCase().includes(lq)));
+        return allUsers.filter(u =>
+            u.username.toLowerCase().includes(lq) ||
+            u.display_name.toLowerCase().includes(lq) ||
+            (u.rbx && u.rbx.toLowerCase().includes(lq))
+        );
     }}
+
     let searchTimer = null;
     document.getElementById('user-search').addEventListener('input', function() {{
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => {{ renderUsers(filterUsers(this.value.trim())); }}, 180);
+        searchTimer = setTimeout(() => {{
+            renderUsers(filterUsers(this.value.trim()));
+        }}, 180);
     }});
-    fetch('/api/users').then(r => r.json()).then(data => {{ allUsers = data.users; renderUsers(allUsers); }}).catch(e => console.error('Failed to load users:', e));
+
+    fetch('/api/users')
+        .then(r => r.json())
+        .then(data => {{
+            allUsers = data.users;
+            renderUsers(allUsers);
+        }})
+        .catch(e => console.error('Failed to load users:', e));
     </script>'''
     return layout_page("Users", content)
 
@@ -1588,6 +1592,7 @@ def link_roblox():
 
 
 @app.route('/login', methods=['GET', 'POST'])
+@limiter.limit("10 per minute")
 def login():
     error = ""
     if request.method == 'POST':
@@ -1708,6 +1713,7 @@ def banned_page():
 
 
 @app.route('/apply', methods=['GET', 'POST'])
+@limiter.limit("3 per hour")
 def apply():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -1812,7 +1818,7 @@ def application_status():
     return render(body)
 
 
-# CREATE/EDIT GAME (cost applied)
+# ── GAME CREATION: Requires currency ──
 @app.route('/create', methods=['GET', 'POST'])
 @app.route('/edit/<int:gid>', methods=['GET', 'POST'])
 def create_edit(gid=None):
@@ -1827,7 +1833,8 @@ def create_edit(gid=None):
         if g['creator'] != u and not is_admin(u):
             return redirect(url_for('home'))
     if request.method == 'POST':
-        if gid is None:
+        if gid is None and not g:
+            # Creating new game - check currency
             if get_user_currency(u) < GAME_CREATION_COST:
                 return layout_page("Create", f'''
                 <div class="page-title"><i class="fas fa-plus"></i> Create Game</div>
@@ -1835,12 +1842,13 @@ def create_edit(gid=None):
                     <div class="empty-state">
                         <i class="fas fa-coins"></i>
                         <h3>Not Enough Coins</h3>
-                        <p>You need {GAME_CREATION_COST} coins. You have {get_user_currency(u):,} coins.</p>
+                        <p>You need {GAME_CREATION_COST} coins to create a game. You have {get_user_currency(u):,} coins.</p>
                         <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
                     </div>
                 </div>''')
             if not spend_currency(u, GAME_CREATION_COST):
                 return "Error processing payment", 500
+        
         title = request.form.get('t')
         thumb = request.form.get('i') or DEFAULT_GAME_THUMB
         code = request.form.get('c')
@@ -1849,12 +1857,14 @@ def create_edit(gid=None):
             if gid is not None and g:
                 cur.execute("UPDATE games SET title=%s, thumb=%s, code=%s WHERE id=%s;", (title, thumb, code, gid))
             else:
-                cur.execute("SELECT COALESCE(MAX(id),0)+1 AS next_id FROM games;")
+                cur.execute("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM games;")
                 next_id = cur.fetchone()['next_id']
-                cur.execute("SELECT COALESCE(MAX(position),-1)+1 AS next_pos FROM games;")
+                cur.execute("SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM games;")
                 next_pos = cur.fetchone()['next_pos']
-                cur.execute("INSERT INTO games (id, title, creator, thumb, code, plays, likes, position) VALUES (%s,%s,%s,%s,%s,0,0,%s);",
-                            (next_id, title, u, thumb, code, next_pos))
+                cur.execute(
+                    "INSERT INTO games (id, title, creator, thumb, code, plays, likes, position) VALUES (%s, %s, %s, %s, %s, 0, 0, %s);",
+                    (next_id, title, u, thumb, code, next_pos)
+                )
             conn.commit()
         finally:
             cur.close(); conn.close()
@@ -1868,7 +1878,7 @@ def create_edit(gid=None):
     if not g:
         user_bal = get_user_currency(u)
         currency_info = f'<div style="margin-bottom:16px;padding:10px;background:rgba(192,144,64,0.1);border-radius:var(--radius);font-size:13px;color:var(--warning);"><i class="fas fa-coins"></i> Cost: {GAME_CREATION_COST} coins | Your balance: {user_bal:,} coins</div>'
-
+    
     content = f'''
     <div class="page-title"><i class="fas fa-{"pen" if g else "plus"}"></i> {heading}</div>
     <div class="card">
@@ -1930,6 +1940,7 @@ def api_messages():
 
 
 @app.route('/send_message', methods=['POST'])
+@limiter.limit("20 per minute")
 def send_message():
     if 'u' not in session:
         return redirect(url_for('chat'))
@@ -1946,14 +1957,13 @@ def send_message():
     return redirect(url_for('chat'))
 
 
-# PASTEBIN
 @app.route('/pastebin')
 def pastebin():
     if 'u' not in session:
         return redirect(url_for('login'))
     u = session['u']
     user_pastes = get_user_pastes(u)
-    recent = [p for p in get_recent_pastes() if p['creator'] != u]
+    recent_pastes = [p for p in get_recent_pastes() if p['creator'] != u]
 
     def privacy_badge(p):
         if p == 'public': return '<span class="badge badge-success">Public</span>'
@@ -1977,15 +1987,15 @@ def pastebin():
         </tr>'''
 
     recent_rows = ""
-    for p in recent:
-        created = datetime.fromtimestamp(p['created_at']).strftime('%Y-%m-%d %H:%M')
-        dn = get_display_name(p['creator'])
+    for paste in recent_pastes:
+        created = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M')
+        dn = get_display_name(paste['creator'])
         recent_rows += f'''<tr>
-            <td>{p.get("title") or "Untitled"}</td>
+            <td>{paste.get("title") or "Untitled"}</td>
             <td>{dn}</td>
             <td>{created}</td>
-            <td>{p["views"]}</td>
-            <td><a href="/paste/{p["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:12px;"><i class="fas fa-eye"></i> View</a></td>
+            <td>{paste["views"]}</td>
+            <td><a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:12px;"><i class="fas fa-eye"></i> View</a></td>
         </tr>'''
 
     content = f'''
@@ -1999,7 +2009,7 @@ def pastebin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Recent Public Pastes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent else '<div class="empty-state" style="padding:24px;"><i class="fas fa-globe"></i><h3>No public pastes</h3></div>'}
+        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-globe"></i><h3>No public pastes</h3></div>'}
     </div>'''
     return layout_page("Pastebin", content)
 
@@ -2009,8 +2019,9 @@ def create_paste_route():
     if 'u' not in session:
         return redirect(url_for('login'))
     u = session['u']
-
+    
     if request.method == 'POST':
+        # Check currency
         if get_user_currency(u) < PASTE_CREATION_COST:
             return layout_page("Pastebin", f'''
             <div class="page-title"><i class="fas fa-plus"></i> New Paste</div>
@@ -2018,13 +2029,14 @@ def create_paste_route():
                 <div class="empty-state">
                     <i class="fas fa-coins"></i>
                     <h3>Not Enough Coins</h3>
-                    <p>You need {PASTE_CREATION_COST} coins. You have {get_user_currency(u):,} coins.</p>
+                    <p>You need {PASTE_CREATION_COST} coins to create a paste. You have {get_user_currency(u):,} coins.</p>
                     <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
                 </div>
             </div>''')
+        
         if not spend_currency(u, PASTE_CREATION_COST):
             return "Error processing payment", 500
-
+        
         title = request.form.get('title', '').strip()
         content_text = request.form.get('content', '')
         privacy = request.form.get('privacy', 'public')
@@ -2036,7 +2048,7 @@ def create_paste_route():
         elif expires_option == '1h': expires_at = now + 3600
         elif expires_option == '1d': expires_at = now + 86400
         elif expires_option == '1w': expires_at = now + 604800
-        paste_id = create_paste(u, title, content_text, privacy, expires_at, password if privacy == 'private' else None)
+        paste_id = create_paste(creator=u, title=title, content=content_text, privacy=privacy, expires_at=expires_at, password=password if privacy == 'private' else None)
         return redirect(url_for('view_paste', paste_id=paste_id))
 
     user_bal = get_user_currency(u)
@@ -2057,7 +2069,7 @@ def create_paste_route():
                 </div>
                 <div class="form-group" style="margin:0;"><label>Expiration</label>
                     <select name="expires">
-                        <option value="never">Never</option><option value="10m">10 min</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option>
+                        <option value="never">Never</option><option value="10m">10 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option>
                     </select>
                 </div>
                 <div class="form-group" id="pwf" style="margin:0;display:none;"><label>Password</label><input type="password" name="password" placeholder="Set password"></div>
@@ -2146,7 +2158,6 @@ def edit_paste(paste_id):
         update_paste(paste_id, title, content_text, privacy, expires_at, password if privacy == 'private' else None)
         return redirect(url_for('view_paste', paste_id=paste_id))
 
-    def sel(val, opt): return 'selected' if val == opt else ''
     expires_option = 'never'
     if paste.get('expires_at', 0) > 0:
         diff = paste['expires_at'] - time.time()
@@ -2154,6 +2165,8 @@ def edit_paste(paste_id):
         elif diff <= 3600: expires_option = '1h'
         elif diff <= 86400: expires_option = '1d'
         else: expires_option = '1w'
+
+    def sel(val, opt): return 'selected' if val == opt else ''
 
     content = f'''
     <div class="page-title"><i class="fas fa-pen"></i> Edit Paste</div>
@@ -2209,7 +2222,7 @@ def raw_paste(paste_id):
     return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
 
-# ADMIN ROUTE (full, with promo, currency, frames, games reorder)
+# ── ADMIN ROUTE WITH PROMO CODES ──
 @app.route('/admin', methods=['GET', 'POST'])
 def admin():
     if not is_admin(session.get('u')):
@@ -2221,24 +2234,24 @@ def admin():
         conn = get_db(); cur = conn.cursor()
         try:
             if action == 'create_promo':
-                code = request.form.get('promo_code','').strip().upper()
-                amount = int(request.form.get('promo_amount',0))
-                max_uses = int(request.form.get('promo_max_uses',0))
+                code = request.form.get('promo_code', '').strip().upper()
+                amount = int(request.form.get('promo_amount', 0))
+                max_uses = int(request.form.get('promo_max_uses', 0))
                 if code and amount > 0:
                     create_promo_code(code, amount, max_uses, u)
             elif action == 'delete_promo':
-                code = request.form.get('delete_code','').strip()
+                code = request.form.get('delete_code', '').strip()
                 if code:
                     delete_promo_code(code)
             elif action == 'add_currency':
-                username = request.form.get('currency_user','').strip()
-                amount = int(request.form.get('currency_amount',0))
+                username = request.form.get('currency_user', '').strip()
+                amount = int(request.form.get('currency_amount', 0))
                 if username and amount > 0:
                     add_currency(username, amount)
             elif action == 'move_game_to_position':
                 move_game_to_position(int(request.form.get('gid')), int(request.form.get('new_pos')))
             elif action == 'create_user':
-                username = request.form.get('new_username','').strip()
+                username = request.form.get('new_username', '').strip()
                 if username and not get_user(username):
                     rp = generate_random_password(8)
                     cur.execute("INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin, currency) VALUES (%s,%s,NULL,TRUE,%s,FALSE,0);",
@@ -2247,45 +2260,45 @@ def admin():
                     session['last_created_password'] = rp
                     session['last_created_user'] = username
             elif action == 'update_display_name':
-                username = request.form.get('dn_user','').strip()
-                new_dn = request.form.get('new_dn','').strip()
+                username = request.form.get('dn_user', '').strip()
+                new_dn = request.form.get('new_dn', '').strip()
                 if username and new_dn:
-                    cur.execute("UPDATE users SET display_name=%s WHERE username=%s;", (new_dn, username))
+                    cur.execute("UPDATE users SET display_name = %s WHERE username = %s;", (new_dn, username))
                     conn.commit()
                     session['dn_updated'] = username
             elif action == 'add_admin':
-                username = request.form.get('admin_username','').strip()
+                username = request.form.get('admin_username', '').strip()
                 if username:
-                    cur.execute("UPDATE users SET is_admin=TRUE WHERE username=%s;", (username,))
+                    cur.execute("UPDATE users SET is_admin = TRUE WHERE username = %s;", (username,))
                     conn.commit()
                     session['admin_added'] = username
             elif action == 'remove_admin':
-                username = request.form.get('remove_admin_username','').strip()
+                username = request.form.get('remove_admin_username', '').strip()
                 if username:
-                    cur.execute("UPDATE users SET is_admin=FALSE WHERE username=%s;", (username,))
+                    cur.execute("UPDATE users SET is_admin = FALSE WHERE username = %s;", (username,))
                     conn.commit()
                     session['admin_removed'] = username
             elif action == 'ban':
                 username = request.form.get('ban_user')
                 reason = request.form.get('ban_reason')
                 duration = request.form.get('ban_duration')
-                dval = int(request.form.get('ban_duration_value',1))
+                dval = int(request.form.get('ban_duration_value', 1))
                 expires = 0; permanent = False
                 if duration == 'permanent': permanent = True
-                elif duration == 'hours': expires = time.time() + dval*3600
-                elif duration == 'days': expires = time.time() + dval*86400
-                elif duration == 'weeks': expires = time.time() + dval*604800
+                elif duration == 'hours': expires = time.time() + dval * 3600
+                elif duration == 'days': expires = time.time() + dval * 86400
+                elif duration == 'weeks': expires = time.time() + dval * 604800
                 cur.execute("INSERT INTO bans (username, reason, permanent, expires, issued_by, issued_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (username) DO UPDATE SET reason=EXCLUDED.reason,permanent=EXCLUDED.permanent,expires=EXCLUDED.expires,issued_by=EXCLUDED.issued_by,issued_at=EXCLUDED.issued_at;",
                             (username, reason, permanent, expires, u, time.time()))
                 conn.commit()
             elif action == 'unban':
                 username = request.form.get('unban_user')
                 if username:
-                    cur.execute("DELETE FROM bans WHERE username=%s;", (username,))
+                    cur.execute("DELETE FROM bans WHERE username = %s;", (username,))
                     conn.commit()
             elif action == 'accept_application':
                 app_id = request.form.get('app_id')
-                cur.execute("SELECT * FROM applications WHERE app_id=%s;", (app_id,))
+                cur.execute("SELECT * FROM applications WHERE app_id = %s;", (app_id,))
                 app_data = cur.fetchone()
                 if app_data:
                     app_data = dict(app_data)
@@ -2300,27 +2313,27 @@ def admin():
                             (u, time.time(), app_id))
                 conn.commit()
             elif 'ann' in request.form:
-                set_setting("ann", request.form.get('ann',''))
+                set_setting("ann", request.form.get('ann', ''))
         finally:
             cur.close(); conn.close()
         return redirect(url_for('admin'))
 
-    last_password = session.pop('last_created_password',None)
-    last_user = session.pop('last_created_user',None)
-    admin_added = session.pop('admin_added',None)
-    admin_removed = session.pop('admin_removed',None)
-    dn_updated = session.pop('dn_updated',None)
+    last_password = session.pop('last_created_password', None)
+    last_user = session.pop('last_created_user', None)
+    admin_added = session.pop('admin_added', None)
+    admin_removed = session.pop('admin_removed', None)
+    dn_updated = session.pop('dn_updated', None)
 
     all_users_list = get_all_users()
-    current_admins = [ur['username'] for ur in all_users_list if ur.get('is_admin')]
+    current_admins = [u_row['username'] for u_row in all_users_list if u_row.get('is_admin')]
 
     all_games = get_all_games()
     games_rows = ""
     for g in all_games:
-        pos = g.get('position',0)
+        pos = g.get('position', 0)
         games_rows += f'''<tr class="game-row">
-            <td>{g.get('title','Untitled')}</td>
-            <td>{g.get('creator','')}</td>
+            <td>{g.get('title', 'Untitled')}</td>
+            <td>{g.get('creator', '')}</td>
             <td>{pos}</td>
             <td>
                 <form method="post" style="display:inline;">
@@ -2334,22 +2347,22 @@ def admin():
     load_more = ""
 
     users_rows = ""
-    for ur in all_users_list:
-        name = ur['username']
+    for u_row in all_users_list:
+        name = u_row['username']
         banned, _ = is_banned(name)
         status = '<span class="status-banned">Banned</span>' if banned else '<span class="status-active">Active</span>'
-        admin_status = '<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>' if ur.get('is_admin') else '—'
-        pw_status = '<span style="color:var(--warning);">Reset</span>' if ur.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
-        last_seen = format_last_online(ur.get('last_online'))
-        curr = ur.get('currency',0)
-        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{ur.get("display_name",name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td>{curr:,}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
+        admin_status = '<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else '—'
+        pw_status = '<span style="color:var(--warning);">Reset</span>' if u_row.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
+        last_seen = format_last_online(u_row.get('last_online'))
+        curr = u_row.get('currency', 0)
+        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td>{curr:,}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
 
     promo_codes = get_all_promo_codes()
     promo_rows = ""
     for pc in promo_codes:
         uses = pc['uses']
         max_u = pc['max_uses']
-        uses_str = f"{uses}/{max_u}" if max_u>0 else f"{uses}/∞"
+        uses_str = f"{uses}/{max_u}" if max_u > 0 else f"{uses}/∞"
         promo_rows += f'''<tr>
             <td><code style="background:var(--bg-input);padding:2px 8px;border-radius:4px;">{pc['code']}</code></td>
             <td>{pc['amount']:,}</td>
@@ -2371,10 +2384,10 @@ def admin():
         cur.close(); conn.close()
 
     pending_apps = [a for a in all_apps if a.get('status') == 'pending']
-    processed_apps = [a for a in all_apps if a.get('status') in ['accepted','denied']]
+    processed_apps = [a for a in all_apps if a.get('status') in ['accepted', 'denied']]
 
     def app_card(a, show_actions=True):
-        status_color = 'var(--success)' if a['status']=='accepted' else 'var(--danger)' if a['status']=='denied' else 'var(--warning)'
+        status_color = 'var(--success)' if a['status'] == 'accepted' else 'var(--danger)' if a['status'] == 'denied' else 'var(--warning)'
         ts = datetime.fromtimestamp(a['timestamp']).strftime('%Y-%m-%d %H:%M')
         actions = f'''<div class="application-actions">
             <form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-success" style="padding:6px 14px;font-size:12px;">Accept</button></form>
@@ -2398,7 +2411,7 @@ def admin():
     if admin_added: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_added}</strong> is now an admin.</p></div>'
     if admin_removed: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_removed}</strong> removed from admin.</p></div>'
 
-    ann = get_setting("ann","")
+    ann = get_setting("ann", "")
     admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;display:inline-block;">{a}</span>' for a in current_admins])
 
     content = f'''
@@ -2505,6 +2518,7 @@ def admin():
         </div>
         {load_more}
     </div>
+
     <script>
     function filterGames() {{
         var input = document.getElementById('gameSearch');
@@ -2527,6 +2541,7 @@ def logout():
 
 
 application = app
+
 
 if __name__ == '__main__':
     import sys
