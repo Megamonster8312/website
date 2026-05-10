@@ -36,22 +36,19 @@ limiter = Limiter(
 
 # DDoS protection - track requests per IP
 request_counts = defaultdict(list)
-BLOCK_THRESHOLD = 60  # Max requests per minute per IP
-BLOCK_WINDOW = 60     # Time window in seconds
+BLOCK_THRESHOLD = 60
+BLOCK_WINDOW = 60
 
 @app.before_request
 def block_ddos():
-    # Skip rate limiting for raw paste (public access)
     if request.endpoint == 'raw_paste':
         return None
     
     ip = request.remote_addr or '127.0.0.1'
     now = time.time()
     
-    # Clean old entries
     request_counts[ip] = [t for t in request_counts[ip] if now - t < BLOCK_WINDOW]
     
-    # Check if IP is flooding
     if len(request_counts[ip]) >= BLOCK_THRESHOLD:
         return "Too many requests. Please slow down.", 429
     
@@ -60,6 +57,9 @@ def block_ddos():
 
 DEFAULT_GAME_THUMB = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyKJiMb4HJ1m8GAEBmKQ4TsJOjge7aAWOHzw&s"
 DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbuAuWYEv06bkCkP_1OsDlGBA6nCtw3ANZ1Q&s"
+
+GAME_CREATION_COST = 240
+PASTE_CREATION_COST = 240
 
 
 def get_db():
@@ -71,6 +71,88 @@ def hash_password(password):
 def generate_random_password(length=8):
     alphabet = string.ascii_letters + string.digits
     return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+def get_user_currency(username):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT currency FROM users WHERE username = %s;", (username,))
+        row = cur.fetchone()
+        return row['currency'] if row else 0
+    finally:
+        cur.close(); conn.close()
+
+def add_currency(username, amount):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (amount, username))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+def spend_currency(username, amount):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("UPDATE users SET currency = currency - %s WHERE username = %s AND currency >= %s;", (amount, username, amount))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        cur.close(); conn.close()
+
+def create_promo_code(code, amount, max_uses=0, created_by=""):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO promo_codes (code, amount, max_uses, uses, created_by, created_at) VALUES (%s, %s, %s, 0, %s, %s);",
+            (code.upper(), amount, max_uses, created_by, time.time())
+        )
+        conn.commit()
+        return True
+    except:
+        return False
+    finally:
+        cur.close(); conn.close()
+
+def redeem_promo_code(username, code):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        # Check if code exists and is valid
+        cur.execute("SELECT * FROM promo_codes WHERE code = %s;", (code.upper(),))
+        promo = cur.fetchone()
+        if not promo:
+            return False, "Invalid promo code."
+        
+        if promo['max_uses'] > 0 and promo['uses'] >= promo['max_uses']:
+            return False, "This code has reached its maximum uses."
+        
+        # Check if user already redeemed
+        cur.execute("SELECT * FROM promo_redemptions WHERE username = %s AND code = %s;", (username, code.upper()))
+        if cur.fetchone():
+            return False, "You have already redeemed this code."
+        
+        # Redeem
+        cur.execute("UPDATE promo_codes SET uses = uses + 1 WHERE code = %s;", (code.upper(),))
+        cur.execute("INSERT INTO promo_redemptions (username, code, redeemed_at) VALUES (%s, %s, %s);", (username, code.upper(), time.time()))
+        cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (promo['amount'], username))
+        conn.commit()
+        return True, promo['amount']
+    finally:
+        cur.close(); conn.close()
+
+def get_all_promo_codes():
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM promo_codes ORDER BY created_at DESC;")
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+
+def delete_promo_code(code):
+    conn = get_db(); cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM promo_codes WHERE code = %s;", (code.upper(),))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
 
 def get_roblox_avatar_url(username):
     if not username:
@@ -467,6 +549,20 @@ body::before {
 
 .username { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 
+.currency-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: rgba(192, 144, 64, 0.15);
+    border: 1px solid rgba(192, 144, 64, 0.3);
+    border-radius: var(--radius);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--warning);
+    margin-right: 10px;
+}
+
 .announcement {
     background: #0d0d0d;
     color: var(--text-secondary);
@@ -690,6 +786,12 @@ select option { background: var(--bg-secondary); }
 .btn-ghost { background: transparent; color: var(--text-muted); border-color: transparent; font-size: 12px; padding: 6px 10px; }
 .btn-ghost:hover { color: var(--text-secondary); background: var(--bg-secondary); }
 
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
 .search-bar {
     position: relative;
     flex: 1;
@@ -898,7 +1000,6 @@ def api_status():
     return jsonify({"u": u, "banned": banned})
 
 
-# ── NEW: JSON API for games (search + pagination) ──────────────────────────
 @app.route('/api/games')
 @limiter.limit("10 per minute")
 def api_games():
@@ -946,7 +1047,6 @@ def api_games():
     return jsonify({'games': result, 'total': total, 'offset': offset, 'limit': limit})
 
 
-# ── NEW: JSON API for users (search) ──────────────────────────────────────
 @app.route('/api/users')
 @limiter.limit("5 per minute")
 def api_users():
@@ -981,6 +1081,9 @@ def get_layout(active):
     display_name = user_data.get('display_name', u)
     pending_count = count_pending_applications()
     ann = get_setting("ann", "")
+    currency = get_user_currency(u) if u else 0
+
+    currency_html = f'<span class="currency-badge"><i class="fas fa-coins"></i> {currency:,}</span>' if u else ''
 
     header = f'''<div class="header">
         <div class="logo">
@@ -988,17 +1091,21 @@ def get_layout(active):
             <div class="logo-dot-2"></div>
             <div class="logo-dot-3"></div>
         </div>
-        <div class="user-info" onclick="location.href='/profile/{u}'">
-            <img src="{pfp}" class="user-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
-            <span class="username">{display_name}</span>
-            <i class="fas fa-chevron-down" style="font-size:10px; color:var(--text-muted);"></i>
+        <div style="display:flex;align-items:center;gap:12px;">
+            {currency_html}
+            <div class="user-info" onclick="location.href='/profile/{u}'">
+                <img src="{pfp}" class="user-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+                <span class="username">{display_name}</span>
+                <i class="fas fa-chevron-down" style="font-size:10px; color:var(--text-muted);"></i>
+            </div>
         </div>
     </div>'''
 
     ann_html = f'<div class="announcement"><i class="fas fa-circle" style="font-size:6px;"></i> {ann}</div>' if ann else ''
 
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"),
-            ("/pastebin", "Pastebin", "fa-paste"), ("/chat", "Chat", "fa-comments"),
+            ("/pastebin", "Pastebin", "fa-paste"), ("/redeem", "Redeem", "fa-ticket"),
+            ("/chat", "Chat", "fa-comments"),
             ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus")]
     if is_user_admin:
         tabs.insert(2, ("/admin", "Admin", "fa-crown"))
@@ -1041,16 +1148,66 @@ def home():
         return redirect(url_for('login'))
     u = session['u']
     display_name = get_display_name(u)
+    currency = get_user_currency(u)
     content = f'''
     <div class="welcome-card card">
         <div class="welcome-icon"><i class="fas fa-terminal"></i></div>
         <div class="welcome-title">Hey, {display_name}.</div>
         <p class="welcome-text">Welcome back to your dashboard. Explore games, drop pastes, and connect with the network.</p>
+        <div style="margin-top:20px;padding:12px;background:rgba(192,144,64,0.1);border-radius:var(--radius);display:inline-block;">
+            <span style="color:var(--warning);font-size:14px;font-weight:600;"><i class="fas fa-coins"></i> Balance: {currency:,} coins</span>
+        </div>
     </div>'''
     return layout_page("Dashboard", content)
 
 
-# ── GAMES PAGE — JS-driven search + append load more ──────────────────────
+# ── REDEEM ROUTE ──
+@app.route('/redeem', methods=['GET', 'POST'])
+def redeem():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    u = session['u']
+    currency = get_user_currency(u)
+    message = ""
+    msg_type = ""
+    
+    if request.method == 'POST':
+        code = request.form.get('code', '').strip()
+        if code:
+            success, result = redeem_promo_code(u, code)
+            if success:
+                message = f"Success! You received {result:,} coins."
+                msg_type = "success"
+                currency = get_user_currency(u)
+            else:
+                message = result
+                msg_type = "error"
+    
+    msg_html = ''
+    if message:
+        color = 'var(--success)' if msg_type == 'success' else 'var(--danger)'
+        msg_html = f'<div style="padding:10px;margin-bottom:16px;background:rgba({ "85,176,85" if msg_type == "success" else "224,85,85" },0.1);border:1px solid {color};border-radius:var(--radius);color:{color};font-size:13px;">{message}</div>'
+    
+    content = f'''
+    <div class="page-title"><i class="fas fa-ticket"></i> Redeem Code</div>
+    <div class="card" style="max-width:500px;">
+        <div style="text-align:center;margin-bottom:20px;">
+            <div style="font-size:32px;color:var(--warning);margin-bottom:8px;"><i class="fas fa-coins"></i></div>
+            <div style="font-size:18px;font-weight:700;color:var(--text-primary);">Current Balance</div>
+            <div style="font-size:28px;font-weight:800;color:var(--warning);margin-top:4px;">{currency:,} coins</div>
+        </div>
+        {msg_html}
+        <form method="post">
+            <div class="form-group">
+                <label>Promo Code</label>
+                <input type="text" name="code" placeholder="Enter code..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:2px;">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Redeem</button>
+        </form>
+    </div>'''
+    return layout_page("Redeem", content)
+
+
 @app.route('/games')
 def games():
     if 'u' not in session:
@@ -1067,7 +1224,7 @@ def games():
                 <i class="fas fa-search"></i>
                 <input type="text" id="game-search" placeholder="Search games..." autocomplete="off">
             </div>
-            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create</a>
+            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create ({GAME_CREATION_COST} <i class="fas fa-coins"></i>)</a>
         </div>
     </div>
     <div class="search-count" id="game-count"></div>
@@ -1173,7 +1330,6 @@ def games():
         fetchGames(true);
     }}
 
-    // Debounced search
     let searchTimer = null;
     document.getElementById('game-search').addEventListener('input', function() {{
         clearTimeout(searchTimer);
@@ -1185,7 +1341,6 @@ def games():
         }}, 280);
     }});
 
-    // Initial load
     fetchGames(false);
     </script>'''
     return layout_page("Games", content)
@@ -1294,7 +1449,6 @@ def profile(name):
     return layout_page("Users", content)
 
 
-# ── USERS PAGE — JS-driven live search ────────────────────────────────────
 @app.route('/users')
 def users():
     if 'u' not in session:
@@ -1391,7 +1545,6 @@ def users():
         );
     }}
 
-    // Debounced search
     let searchTimer = null;
     document.getElementById('user-search').addEventListener('input', function() {{
         clearTimeout(searchTimer);
@@ -1400,7 +1553,6 @@ def users():
         }}, 180);
     }});
 
-    // Initial load
     fetch('/api/users')
         .then(r => r.json())
         .then(data => {{
@@ -1666,7 +1818,7 @@ def application_status():
     return render(body)
 
 
-# ── GAME CREATION: sets id manually and redirects to games list ──
+# ── GAME CREATION: Requires currency ──
 @app.route('/create', methods=['GET', 'POST'])
 @app.route('/edit/<int:gid>', methods=['GET', 'POST'])
 def create_edit(gid=None):
@@ -1681,6 +1833,22 @@ def create_edit(gid=None):
         if g['creator'] != u and not is_admin(u):
             return redirect(url_for('home'))
     if request.method == 'POST':
+        if gid is None and not g:
+            # Creating new game - check currency
+            if get_user_currency(u) < GAME_CREATION_COST:
+                return layout_page("Create", f'''
+                <div class="page-title"><i class="fas fa-plus"></i> Create Game</div>
+                <div class="card" style="text-align:center;">
+                    <div class="empty-state">
+                        <i class="fas fa-coins"></i>
+                        <h3>Not Enough Coins</h3>
+                        <p>You need {GAME_CREATION_COST} coins to create a game. You have {get_user_currency(u):,} coins.</p>
+                        <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
+                    </div>
+                </div>''')
+            if not spend_currency(u, GAME_CREATION_COST):
+                return "Error processing payment", 500
+        
         title = request.form.get('t')
         thumb = request.form.get('i') or DEFAULT_GAME_THUMB
         code = request.form.get('c')
@@ -1706,15 +1874,21 @@ def create_edit(gid=None):
     thumb_val = g['thumb'] if g else ''
     code_val = g['code'] if g else ''
     heading = "Edit Game" if g else "Create Game"
+    currency_info = ''
+    if not g:
+        user_bal = get_user_currency(u)
+        currency_info = f'<div style="margin-bottom:16px;padding:10px;background:rgba(192,144,64,0.1);border-radius:var(--radius);font-size:13px;color:var(--warning);"><i class="fas fa-coins"></i> Cost: {GAME_CREATION_COST} coins | Your balance: {user_bal:,} coins</div>'
+    
     content = f'''
     <div class="page-title"><i class="fas fa-{"pen" if g else "plus"}"></i> {heading}</div>
     <div class="card">
+        {currency_info}
         <form method="post">
             <div class="form-group"><label>Game Title</label><input name="t" value="{title_val}" placeholder="Enter a title" required></div>
             <div class="form-group"><label>Thumbnail URL</label><input name="i" value="{thumb_val}" placeholder="https://..."></div>
             <div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" class="code-editor" rows="20">{code_val}</textarea></div>
             <div style="display:flex;gap:10px;margin-top:4px;">
-                <button type="submit" class="btn btn-primary">Save Game</button>
+                <button type="submit" class="btn btn-primary"{' disabled' if not g and get_user_currency(u) < GAME_CREATION_COST else ''}>Save Game</button>
                 <a href="/games" class="btn btn-secondary" style="text-decoration:none;">Cancel</a>
             </div>
         </form>
@@ -1827,7 +2001,7 @@ def pastebin():
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-paste"></i> Pastebin</div>
-        <a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste</a>
+        <a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste ({PASTE_CREATION_COST} <i class="fas fa-coins"></i>)</a>
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Your Pastes</h3>
@@ -1844,7 +2018,25 @@ def pastebin():
 def create_paste_route():
     if 'u' not in session:
         return redirect(url_for('login'))
+    u = session['u']
+    
     if request.method == 'POST':
+        # Check currency
+        if get_user_currency(u) < PASTE_CREATION_COST:
+            return layout_page("Pastebin", f'''
+            <div class="page-title"><i class="fas fa-plus"></i> New Paste</div>
+            <div class="card" style="text-align:center;">
+                <div class="empty-state">
+                    <i class="fas fa-coins"></i>
+                    <h3>Not Enough Coins</h3>
+                    <p>You need {PASTE_CREATION_COST} coins to create a paste. You have {get_user_currency(u):,} coins.</p>
+                    <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
+                </div>
+            </div>''')
+        
+        if not spend_currency(u, PASTE_CREATION_COST):
+            return "Error processing payment", 500
+        
         title = request.form.get('title', '').strip()
         content_text = request.form.get('content', '')
         privacy = request.form.get('privacy', 'public')
@@ -1856,12 +2048,16 @@ def create_paste_route():
         elif expires_option == '1h': expires_at = now + 3600
         elif expires_option == '1d': expires_at = now + 86400
         elif expires_option == '1w': expires_at = now + 604800
-        paste_id = create_paste(creator=session['u'], title=title, content=content_text, privacy=privacy, expires_at=expires_at, password=password if privacy == 'private' else None)
+        paste_id = create_paste(creator=u, title=title, content=content_text, privacy=privacy, expires_at=expires_at, password=password if privacy == 'private' else None)
         return redirect(url_for('view_paste', paste_id=paste_id))
 
-    content = '''
+    user_bal = get_user_currency(u)
+    currency_info = f'<div style="margin-bottom:16px;padding:10px;background:rgba(192,144,64,0.1);border-radius:var(--radius);font-size:13px;color:var(--warning);"><i class="fas fa-coins"></i> Cost: {PASTE_CREATION_COST} coins | Your balance: {user_bal:,} coins</div>'
+
+    content = f'''
     <div class="page-title"><i class="fas fa-plus"></i> New Paste</div>
     <div class="card">
+        {currency_info}
         <form method="post">
             <div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Untitled paste"></div>
             <div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Paste your code or text here..." required></textarea></div>
@@ -1879,7 +2075,7 @@ def create_paste_route():
                 <div class="form-group" id="pwf" style="margin:0;display:none;"><label>Password</label><input type="password" name="password" placeholder="Set password"></div>
             </div>
             <div style="display:flex;gap:10px;">
-                <button type="submit" class="btn btn-primary">Create Paste</button>
+                <button type="submit" class="btn btn-primary" {'disabled' if user_bal < PASTE_CREATION_COST else ''}>Create Paste</button>
                 <a href="/pastebin" class="btn btn-secondary" style="text-decoration:none;">Cancel</a>
             </div>
         </form>
@@ -2026,7 +2222,7 @@ def raw_paste(paste_id):
     return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
 
-# ── ADMIN ROUTE WITH GAMES SEARCH BAR ──
+# ── ADMIN ROUTE WITH PROMO CODES ──
 @app.route('/admin', methods=['GET', 'POST'])
 def admin():
     if not is_admin(session.get('u')):
@@ -2037,13 +2233,28 @@ def admin():
         action = request.form.get('action')
         conn = get_db(); cur = conn.cursor()
         try:
-            if action == 'move_game_to_position':
+            if action == 'create_promo':
+                code = request.form.get('promo_code', '').strip().upper()
+                amount = int(request.form.get('promo_amount', 0))
+                max_uses = int(request.form.get('promo_max_uses', 0))
+                if code and amount > 0:
+                    create_promo_code(code, amount, max_uses, u)
+            elif action == 'delete_promo':
+                code = request.form.get('delete_code', '').strip()
+                if code:
+                    delete_promo_code(code)
+            elif action == 'add_currency':
+                username = request.form.get('currency_user', '').strip()
+                amount = int(request.form.get('currency_amount', 0))
+                if username and amount > 0:
+                    add_currency(username, amount)
+            elif action == 'move_game_to_position':
                 move_game_to_position(int(request.form.get('gid')), int(request.form.get('new_pos')))
             elif action == 'create_user':
                 username = request.form.get('new_username', '').strip()
                 if username and not get_user(username):
                     rp = generate_random_password(8)
-                    cur.execute("INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin) VALUES (%s,%s,NULL,TRUE,%s,FALSE);",
+                    cur.execute("INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin, currency) VALUES (%s,%s,NULL,TRUE,%s,FALSE,0);",
                                 (username, hash_password(rp), username))
                     conn.commit()
                     session['last_created_password'] = rp
@@ -2091,7 +2302,7 @@ def admin():
                 app_data = cur.fetchone()
                 if app_data:
                     app_data = dict(app_data)
-                    cur.execute("INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin) VALUES (%s,%s,NULL,FALSE,%s,FALSE) ON CONFLICT DO NOTHING;",
+                    cur.execute("INSERT INTO users (username, p, rbx, must_reset_password, display_name, is_admin, currency) VALUES (%s,%s,NULL,FALSE,%s,FALSE,0) ON CONFLICT DO NOTHING;",
                                 (app_data['username'], app_data['password_hash'], app_data['username']))
                     cur.execute("UPDATE applications SET status='accepted', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                                 (u, time.time(), app_id))
@@ -2143,7 +2354,27 @@ def admin():
         admin_status = '<span class="status-admin"><i class="fas fa-crown"></i> Admin</span>' if u_row.get('is_admin') else '—'
         pw_status = '<span style="color:var(--warning);">Reset</span>' if u_row.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
         last_seen = format_last_online(u_row.get('last_online'))
-        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
+        curr = u_row.get('currency', 0)
+        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td>{curr:,}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
+
+    promo_codes = get_all_promo_codes()
+    promo_rows = ""
+    for pc in promo_codes:
+        uses = pc['uses']
+        max_u = pc['max_uses']
+        uses_str = f"{uses}/{max_u}" if max_u > 0 else f"{uses}/∞"
+        promo_rows += f'''<tr>
+            <td><code style="background:var(--bg-input);padding:2px 8px;border-radius:4px;">{pc['code']}</code></td>
+            <td>{pc['amount']:,}</td>
+            <td>{uses_str}</td>
+            <td>
+                <form method="post" style="display:inline;">
+                    <input type="hidden" name="action" value="delete_promo">
+                    <input type="hidden" name="delete_code" value="{pc['code']}">
+                    <button type="submit" class="btn btn-danger" style="padding:4px 10px;font-size:11px;" onclick="return confirm('Delete this code?')">Delete</button>
+                </form>
+            </td>
+        </tr>'''
 
     conn = get_db(); cur = conn.cursor()
     try:
@@ -2187,6 +2418,23 @@ def admin():
     <div class="page-title"><i class="fas fa-crown"></i> Admin Panel</div>
     {notify_html}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        <div class="card">
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Create Promo Code</h3>
+            <form method="post"><input type="hidden" name="action" value="create_promo">
+                <div class="admin-form-group"><input type="text" name="promo_code" placeholder="Code" required style="text-transform:uppercase;"></div>
+                <div class="admin-form-group"><input type="number" name="promo_amount" placeholder="Coin amount" required min="1"></div>
+                <div class="admin-form-group"><input type="number" name="promo_max_uses" placeholder="Max uses (0 = unlimited)" value="0" min="0"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Create</button>
+            </form>
+        </div>
+        <div class="card">
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Add Currency</h3>
+            <form method="post"><input type="hidden" name="action" value="add_currency">
+                <div class="admin-form-group"><input type="text" name="currency_user" placeholder="Username" required></div>
+                <div class="admin-form-group"><input type="number" name="currency_amount" placeholder="Amount" required min="1"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Add</button>
+            </form>
+        </div>
         <div class="card">
             <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Create User</h3>
             <form method="post"><input type="hidden" name="action" value="create_user">
@@ -2240,6 +2488,10 @@ def admin():
         </div>
     </div>
     <div class="card">
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Active Promo Codes</h3>
+        {"<div class='table-container'><table><thead><tr><th>Code</th><th>Amount</th><th>Uses</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:20px;"><i class="fas fa-ticket"></i><h3>No promo codes</h3></div>'}
+    </div>
+    <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Pending Applications ({len(pending_apps)})</h3>
         {"".join([app_card(a) for a in pending_apps]) if pending_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-inbox"></i><h3>No pending applications</h3></div>'}
     </div>
@@ -2249,7 +2501,7 @@ def admin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">User List</h3>
-        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Last Online</th></tr></thead><tbody>{users_rows}</tbody></table></div>
+        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Coins</th><th>Last Online</th></tr></thead><tbody>{users_rows}</tbody></table></div>
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">
