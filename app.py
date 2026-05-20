@@ -351,7 +351,7 @@ def get_recent_pastes(limit=20):
     )
     return [dict(r) for r in result] if result else []
 
-# --- CSS Remade with Sleek, Modern Deep Dark Glassmorphism ---
+# --- CSS - Modern Dark Glassmorphism Architecture ---
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
@@ -1120,7 +1120,7 @@ def redeem():
         <form method="post">
             <div class="form-group">
                 <label>Promo Code</label>
-                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
+                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20 grandfather}}" title="4-20 uppercase letters and numbers">
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;height:44px;">Redeem Code</button>
         </form>
@@ -1971,7 +1971,7 @@ def create_paste_route():
             <div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Untitled document file" maxlength="200"></div>
             <div class="form-group"><label>Text Document Content</label><textarea name="content" class="code-editor" placeholder="Paste your text content or raw notes here..." required></textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
-                <div class="form-group" style="margin:0;"><label>Privacy View</label>
+                <div class="form-group" style="margin:0;"><label>Privacy View Mode</label>
                     <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
                         <option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option>
                     </select>
@@ -2121,7 +2121,7 @@ def raw_paste(paste_id):
         return "Unauthorized", 401
     return app.response_class(response=paste['content'], status=200, mimetype='text/plain')
 
-# --- Admin Route (full, with all actions) ---
+# --- Admin Route Area ---
 @app.route('/admin', methods=['GET', 'POST'])
 def admin():
     if not is_admin(session.get('u')):
@@ -2221,7 +2221,7 @@ def admin():
                 app_id = request.form.get('app_id')
                 cur.execute("UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                             (u, time.time(), app_id))
-                    conn.commit()
+                conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
         finally:
@@ -2385,7 +2385,7 @@ def admin():
                 <div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason details text" required maxlength="200"></div>
                 <div class="admin-form-row" style="margin-bottom:14px;">
                     <select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select>
-                    <input type="number" name="ban_duration_value" placeholder="Count value" value="1" min="1">
+                    <input type="number" name="ban_duration_value" placeholder="Amount" value="1" min="1">
                 </div>
                 <button type="submit" class="btn btn-danger" style="width:100%; height:40px;">Issue Account Suspension</button>
             </form>
@@ -2400,7 +2400,7 @@ def admin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Active Promo Codes List</h3>
-        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i><h3>No code entries</h3></div>'}
+        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i> Oscar<h3>No code entries</h3></div>'}
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Pending Account Requests ({len(pending_apps)})</h3>
