@@ -351,41 +351,45 @@ def get_recent_pastes(limit=20):
     )
     return [dict(r) for r in result] if result else []
 
-# --- CSS (unchanged, extremely long, but we include it) ---
+# --- CSS Remade with Sleek, Modern Deep Dark Glassmorphism ---
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
 :root {
-    --bg-primary: #111111;
-    --bg-secondary: #1a1a1a;
-    --bg-card: #1e1e1e;
-    --bg-card-hover: #242424;
-    --bg-input: #161616;
-    --border: #2a2a2a;
-    --border-hover: #3a3a3a;
-    --accent: #e0e0e0;
-    --accent-dim: #888888;
-    --text-primary: #f0f0f0;
-    --text-secondary: #888888;
-    --text-muted: #555555;
-    --danger: #e05555;
-    --danger-dim: #c04444;
-    --success: #55b055;
-    --warning: #c09040;
+    --bg-primary: #08080c;
+    --bg-secondary: rgba(15, 15, 25, 0.6);
+    --bg-card: rgba(22, 22, 38, 0.45);
+    --bg-card-hover: rgba(30, 30, 52, 0.6);
+    --bg-input: rgba(10, 10, 18, 0.5);
+    --border: rgba(255, 255, 255, 0.06);
+    --border-hover: rgba(255, 255, 255, 0.12);
+    --accent: #f3f4f6;
+    --accent-dim: #9ca3af;
+    --text-primary: #f9fafb;
+    --text-secondary: #9ca3af;
+    --text-muted: #6b7280;
+    --danger: #ef4444;
+    --danger-dim: #dc2626;
+    --success: #10b981;
+    --warning: #f59e0b;
     --sidebar-width: 240px;
-    --header-height: 60px;
-    --radius: 8px;
-    --radius-lg: 12px;
-    --transition: all 0.2s ease;
-    --shadow: 0 2px 8px rgba(0,0,0,0.4);
-    --shadow-lg: 0 8px 24px rgba(0,0,0,0.5);
+    --header-height: 64px;
+    --radius: 12px;
+    --radius-lg: 16px;
+    --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    --shadow: 0 4px 30px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.6);
+    --glass: blur(12px);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Inter', sans-serif;
     background: var(--bg-primary);
+    background-image: 
+        radial-gradient(at 0% 0%, rgba(31, 27, 46, 0.3) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(21, 28, 41, 0.3) 0px, transparent 50%);
     color: var(--text-primary);
     height: 100vh;
     display: flex;
@@ -399,16 +403,17 @@ body::before {
     content: '';
     position: fixed;
     inset: 0;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.02'/%3E%3C/svg%3E");
     pointer-events: none;
     z-index: 0;
-    opacity: 0.4;
 }
 
 .header {
-    background: #0d0d0d;
+    background: rgba(10, 10, 15, 0.5);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     border-bottom: 1px solid var(--border);
-    padding: 0 24px;
+    padding: 0 28px;
     height: var(--header-height);
     display: flex;
     align-items: center;
@@ -416,7 +421,7 @@ body::before {
     position: sticky;
     top: 0;
     z-index: 100;
-    animation: slideDown 0.3s ease;
+    animation: slideDown 0.4s ease;
 }
 
 @keyframes slideDown {
@@ -431,59 +436,60 @@ body::before {
 }
 
 .logo-dot {
-    width: 7px;
-    height: 7px;
+    width: 8px;
+    height: 8px;
     background: var(--text-primary);
     border-radius: 50%;
     animation: pulse 2.5s ease infinite;
 }
 
 .logo-dot-2 {
-    width: 5px;
-    height: 5px;
-    background: var(--text-muted);
+    width: 6px;
+    height: 6px;
+    background: var(--text-secondary);
     border-radius: 50%;
     animation: pulse 2.5s ease infinite 0.4s;
 }
 
 .logo-dot-3 {
-    width: 3px;
-    height: 3px;
-    background: var(--border-hover);
+    width: 4px;
+    height: 4px;
+    background: var(--text-muted);
     border-radius: 50%;
     animation: pulse 2.5s ease infinite 0.8s;
 }
 
 @keyframes pulse {
     0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.3; transform: scale(0.7); }
+    50% { opacity: 0.3; transform: scale(0.8); }
 }
 
 .user-info {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     cursor: pointer;
-    padding: 6px 12px;
+    padding: 8px 16px;
     border-radius: var(--radius);
-    background: var(--bg-secondary);
+    background: rgba(255, 255, 255, 0.03);
     border: 1px solid var(--border);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     transition: var(--transition);
 }
 
 .user-info:hover {
-    background: var(--bg-card);
+    background: rgba(255, 255, 255, 0.07);
     border-color: var(--border-hover);
     transform: translateY(-1px);
-    box-shadow: var(--shadow);
 }
 
 .user-avatar {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     object-fit: cover;
-    border: 1px solid var(--border-hover);
+    border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .username { font-size: 13px; font-weight: 500; color: var(--text-primary); }
@@ -491,41 +497,45 @@ body::before {
 .currency-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 10px;
-    background: rgba(192, 144, 64, 0.15);
-    border: 1px solid rgba(192, 144, 64, 0.3);
+    gap: 6px;
+    padding: 6px 14px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.2);
     border-radius: var(--radius);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--warning);
-    margin-right: 10px;
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
 }
 
 .announcement {
-    background: #0d0d0d;
+    background: rgba(245, 158, 11, 0.05);
     color: var(--text-secondary);
     text-align: center;
-    padding: 8px;
-    font-size: 12px;
+    padding: 10px;
+    font-size: 13px;
     border-bottom: 1px solid var(--border);
-    letter-spacing: 0.3px;
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
 }
 
-.announcement i { margin-right: 6px; color: var(--text-muted); }
+.announcement i { margin-right: 8px; color: var(--warning); }
 
 .layout { display: flex; flex: 1; overflow: hidden; position: relative; z-index: 1; }
 
 .sidebar {
     width: var(--sidebar-width);
-    background: #0d0d0d;
+    background: rgba(10, 10, 15, 0.3);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     border-right: 1px solid var(--border);
-    padding: 20px 12px;
+    padding: 24px 16px;
     overflow-y: auto;
     height: calc(100vh - var(--header-height));
     position: sticky;
     top: var(--header-height);
-    animation: slideRight 0.3s ease;
+    animation: slideRight 0.4s ease;
 }
 
 @keyframes slideRight {
@@ -534,13 +544,13 @@ body::before {
 }
 
 .nav-section {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 1.5px;
-    padding: 0 10px;
-    margin: 16px 0 6px 0;
+    padding: 0 12px;
+    margin: 20px 0 8px 0;
 }
 
 .nav-section:first-child { margin-top: 0; }
@@ -548,140 +558,162 @@ body::before {
 .nav-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 9px 10px;
+    gap: 12px;
+    padding: 11px 14px;
     color: var(--text-secondary);
     text-decoration: none;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     border-radius: var(--radius);
-    margin-bottom: 2px;
+    margin-bottom: 4px;
     transition: var(--transition);
     position: relative;
+    border: 1px solid transparent;
 }
 
-.nav-item i { width: 16px; font-size: 13px; text-align: center; transition: var(--transition); }
+.nav-item i { width: 18px; font-size: 14px; text-align: center; color: var(--text-muted); transition: var(--transition); }
 
-.nav-item:hover { background: var(--bg-secondary); color: var(--text-primary); }
+.nav-item:hover { 
+    background: rgba(255, 255, 255, 0.04); 
+    color: var(--text-primary);
+    border-color: rgba(255, 255, 255, 0.02);
+}
+
+.nav-item:hover i { color: var(--text-primary); }
 
 .nav-item.active {
-    background: var(--bg-secondary);
+    background: rgba(255, 255, 255, 0.06);
     color: var(--text-primary);
-    border-left: 2px solid var(--text-primary);
+    border-color: var(--border);
 }
+
+.nav-item.active i { color: var(--text-primary); }
 
 .pending-dot {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    right: 14px;
     width: 6px;
     height: 6px;
     background: var(--danger);
     border-radius: 50%;
-    animation: blink 1.5s ease infinite;
+    box-shadow: 0 0 8px var(--danger);
 }
 
-@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-
-.divider { height: 1px; background: var(--border); margin: 16px 0; }
+.divider { height: 1px; background: var(--border); margin: 20px 0; }
 
 .logout-item { color: var(--danger); }
-.logout-item:hover { background: rgba(224,85,85,0.08); color: var(--danger); }
+.logout-item i { color: rgba(239, 68, 68, 0.6); }
+.logout-item:hover { background: rgba(239, 68, 68, 0.08); color: var(--danger); border-color: rgba(239, 68, 68, 0.15); }
+.logout-item:hover i { color: var(--danger); }
 
 .main-content {
     flex: 1;
     overflow-y: auto;
-    padding: 28px 32px 80px 32px;
-    background: var(--bg-primary);
-    animation: fadeIn 0.3s ease;
+    padding: 32px 40px 80px 40px;
+    background: transparent;
+    animation: fadeIn 0.4s ease;
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(8px); }
+    from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
 }
 
 .card {
     background: var(--bg-card);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    padding: 24px;
-    margin-bottom: 20px;
+    padding: 28px;
+    margin-bottom: 24px;
     transition: var(--transition);
     box-shadow: var(--shadow);
-    animation: cardIn 0.3s ease both;
+    animation: cardIn 0.4s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 @keyframes cardIn {
-    from { opacity: 0; transform: translateY(12px) scale(0.99); }
+    from { opacity: 0; transform: translateY(16px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.card:hover { border-color: var(--border-hover); background: var(--bg-card-hover); box-shadow: var(--shadow-lg); }
-
-.page-title {
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--text-primary);
-    margin-bottom: 20px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    letter-spacing: -0.3px;
+.card:hover { 
+    border-color: var(--border-hover); 
+    background: var(--bg-card-hover); 
+    box-shadow: var(--shadow-lg); 
 }
 
-.page-title i { color: var(--accent-dim); font-size: 18px; }
+.page-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    letter-spacing: -0.4px;
+}
+
+.page-title i { color: var(--accent-dim); font-size: 20px; }
 
 .welcome-card {
     text-align: center;
-    max-width: 560px;
+    max-width: 580px;
     margin: 40px auto;
-    padding: 48px 40px;
+    padding: 52px 44px;
 }
 
 .welcome-icon {
-    font-size: 48px;
+    font-size: 52px;
     color: var(--accent-dim);
-    margin-bottom: 20px;
+    margin-bottom: 24px;
     display: inline-block;
-    animation: float 4s ease-in-out infinite;
 }
 
-@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.welcome-title { font-size: 28px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; letter-spacing: -0.6px; }
+.welcome-text { color: var(--text-secondary); font-size: 15px; line-height: 1.7; }
 
-.welcome-title { font-size: 26px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px; letter-spacing: -0.5px; }
-.welcome-text { color: var(--text-secondary); font-size: 14px; line-height: 1.7; }
-
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; margin-top: 20px; }
 
 .game-card {
     cursor: pointer;
     overflow: hidden;
     padding: 0;
     background: var(--bg-card);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     transition: var(--transition);
+    box-shadow: var(--shadow);
 }
 
-.game-card:hover { border-color: var(--border-hover); transform: translateY(-3px); box-shadow: var(--shadow-lg); background: var(--bg-card-hover); }
+.game-card:hover { 
+    border-color: var(--border-hover); 
+    transform: translateY(-4px); 
+    box-shadow: var(--shadow-lg); 
+    background: var(--bg-card-hover); 
+}
 
-.media-preview { width: 100%; height: 148px; object-fit: cover; background: var(--bg-secondary); transition: var(--transition); }
-.media-title { font-size: 14px; font-weight: 600; margin: 12px 14px 4px 14px; color: var(--text-primary); }
-.media-creator { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; padding: 0 14px 14px 14px; }
-.manage-link { display: inline-block; margin: 4px 14px 12px 14px; font-size: 12px; color: var(--text-secondary); text-decoration: none; font-weight: 500; transition: var(--transition); }
+.media-preview { width: 100%; height: 154px; object-fit: cover; background: rgba(0,0,0,0.2); transition: var(--transition); }
+.media-title { font-size: 15px; font-weight: 600; margin: 14px 16px 4px 16px; color: var(--text-primary); }
+.media-creator { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; padding: 0 16px 14px 16px; }
+.media-creator i { color: var(--text-muted); }
+.manage-link { display: inline-flex; align-items: center; gap: 4px; margin: 4px 16px 14px 16px; font-size: 13px; color: var(--text-secondary); text-decoration: none; font-weight: 500; transition: var(--transition); }
 .manage-link:hover { color: var(--text-primary); }
 
-.form-group { margin-bottom: 16px; }
-label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+.form-group { margin-bottom: 20px; }
+label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.8px; }
 
 input, textarea, select {
     width: 100%;
-    padding: 10px 14px;
+    padding: 12px 16px;
     background: var(--bg-input);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text-primary);
     transition: var(--transition);
     font-family: inherit;
@@ -690,171 +722,113 @@ input, textarea, select {
 
 input:focus, textarea:focus, select:focus {
     border-color: var(--border-hover);
-    background: var(--bg-secondary);
-    box-shadow: 0 0 0 3px rgba(255,255,255,0.04);
+    background: rgba(20, 20, 35, 0.6);
+    box-shadow: 0 0 0 3px rgba(255,255,255,0.03);
 }
 
-textarea { resize: vertical; min-height: 90px; }
-select option { background: var(--bg-secondary); }
+textarea { resize: vertical; min-height: 100px; }
+select option { background: #0f0f18; color: var(--text-primary); }
 
 .btn {
-    padding: 9px 18px;
+    padding: 11px 22px;
     border: 1px solid transparent;
     border-radius: var(--radius);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     cursor: pointer;
     transition: var(--transition);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
+    gap: 8px;
     text-decoration: none;
     font-family: inherit;
-    letter-spacing: 0.2px;
 }
 
-.btn-primary { background: var(--text-primary); color: var(--bg-primary); border-color: var(--text-primary); }
-.btn-primary:hover { background: #cccccc; border-color: #cccccc; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,255,255,0.1); }
-.btn-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
-.btn-danger:hover { background: var(--danger); color: white; transform: translateY(-1px); }
-.btn-secondary { background: transparent; color: var(--text-secondary); border-color: var(--border); }
-.btn-secondary:hover { background: var(--bg-secondary); color: var(--text-primary); border-color: var(--border-hover); transform: translateY(-1px); }
-.btn-success { background: transparent; color: var(--success); border-color: var(--success); }
-.btn-success:hover { background: var(--success); color: white; transform: translateY(-1px); }
-.btn-ghost { background: transparent; color: var(--text-muted); border-color: transparent; font-size: 12px; padding: 6px 10px; }
-.btn-ghost:hover { color: var(--text-secondary); background: var(--bg-secondary); }
+.btn-primary { background: rgba(255, 255, 255, 0.9); color: #000; border-color: rgba(255, 255, 255, 0.9); }
+.btn-primary:hover { background: #ffffff; transform: translateY(-1px); box-shadow: 0 4px 15px rgba(255,255,255,0.15); }
+.btn-danger { background: transparent; color: var(--danger); border-color: rgba(239, 68, 68, 0.3); }
+.btn-danger:hover { background: var(--danger); color: white; border-color: var(--danger); transform: translateY(-1px); box-shadow: 0 4px 15px rgba(239, 68, 68, 0.2); }
+.btn-secondary { background: rgba(255,255,255,0.03); color: var(--text-primary); border-color: var(--border); }
+.btn-secondary:hover { background: rgba(255,255,255,0.06); border-color: var(--border-hover); transform: translateY(-1px); }
+.btn-success { background: transparent; color: var(--success); border-color: rgba(16, 185, 129, 0.3); }
+.btn-success:hover { background: var(--success); color: white; border-color: var(--success); transform: translateY(-1px); box-shadow: 0 4px 15px rgba(16, 185, 129, 0.2); }
+.btn-ghost { background: transparent; color: var(--text-secondary); border-color: transparent; padding: 6px 12px; font-size: 13px; }
+.btn-ghost:hover { color: var(--text-primary); background: rgba(255,255,255,0.04); }
 
 .btn:disabled {
-    opacity: 0.5;
+    opacity: 0.4;
     cursor: not-allowed;
     pointer-events: none;
 }
 
-.search-bar {
-    position: relative;
-    flex: 1;
-    max-width: 280px;
-}
+.search-bar { position: relative; flex: 1; max-width: 300px; }
+.search-bar i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; }
+.search-bar input { padding-left: 38px; height: 42px; }
+.search-count { font-size: 13px; color: var(--text-muted); margin-top: 12px; min-height: 20px; }
 
-.search-bar i {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-muted);
-    font-size: 12px;
-    pointer-events: none;
-}
-
-.search-bar input {
-    padding-left: 34px;
-    height: 38px;
-}
-
-.search-count {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-top: 10px;
-    min-height: 18px;
-}
-
-.table-container { overflow-x: auto; margin-top: 12px; }
+.table-container { overflow-x: auto; margin-top: 16px; border-radius: var(--radius); border: 1px solid var(--border); background: rgba(0,0,0,0.1); }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
-td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-primary); font-size: 13px; }
+th { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; background: rgba(255,255,255,0.01); }
+td { padding: 14px 18px; border-bottom: 1px solid var(--border); color: var(--text-primary); font-size: 14px; }
 tr:last-child td { border-bottom: none; }
-tr:hover td { background: rgba(255,255,255,0.02); }
+tr:hover td { background: rgba(255,255,255,0.01); }
 
 .status-banned { color: var(--danger); font-weight: 600; }
 .status-active { color: var(--success); font-weight: 600; }
-.status-admin { color: var(--accent-dim); font-weight: 600; }
+.status-admin { color: var(--warning); font-weight: 600; }
 
-.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-.badge-admin { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); }
-.badge-danger { background: rgba(224,85,85,0.1); color: var(--danger); border: 1px solid rgba(224,85,85,0.2); }
-.badge-success { background: rgba(85,176,85,0.1); color: var(--success); border: 1px solid rgba(85,176,85,0.2); }
-.badge-warning { background: rgba(192,144,64,0.1); color: var(--warning); border: 1px solid rgba(192,144,64,0.2); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }
+.badge-admin { background: rgba(255, 255, 255, 0.05); color: var(--text-secondary); border: 1px solid var(--border); }
+.badge-danger { background: rgba(239, 68, 68, 0.08); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.15); }
+.badge-success { background: rgba(16, 185, 129, 0.08); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.15); }
+.badge-warning { background: rgba(245, 158, 11, 0.08); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.15); }
 
-.ban-notice { max-width: 480px; margin: 80px auto; padding: 40px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; box-shadow: var(--shadow-lg); }
-.ban-notice i { font-size: 48px; margin-bottom: 16px; color: var(--danger); }
-.ban-notice h1 { font-size: 24px; margin-bottom: 16px; color: var(--danger); }
-.ban-notice p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 6px; font-size: 13px; }
-.ban-notice hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+.ban-notice { max-width: 500px; margin: 80px auto; padding: 44px; background: var(--bg-card); backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; box-shadow: var(--shadow-lg); }
+.ban-notice i { font-size: 52px; margin-bottom: 20px; color: var(--danger); }
+.ban-notice h1 { font-size: 26px; margin-bottom: 18px; color: var(--danger); letter-spacing: -0.5px; }
+.ban-notice p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 8px; font-size: 14px; }
+.ban-notice hr { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
 
-.application-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; animation: cardIn 0.3s ease both; }
-.application-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.application-actions { display: flex; gap: 10px; margin-top: 12px; }
+.application-card { background: rgba(255,255,255,0.01); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 14px; }
+.application-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.application-actions { display: flex; gap: 12px; margin-top: 16px; }
 
 /* --- PROFILE --- */
-.profile-header {
-    display: flex;
-    gap: 28px;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    margin-bottom: 0;
-}
-
+.profile-header { display: flex; gap: 32px; align-items: center; flex-wrap: wrap; }
 .profile-avatar-wrap { position: relative; flex-shrink: 0; }
+.profile-avatar { width: 100px; height: 100px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-hover); display: block; }
+.profile-info { flex: 1; min-width: 220px; }
+.profile-name { font-size: 24px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px; letter-spacing: -0.5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.profile-handle { font-size: 14px; color: var(--text-secondary); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+.profile-handle i { color: var(--text-muted); }
+.profile-meta { display: flex; gap: 20px; margin-top: 12px; flex-wrap: wrap; }
+.profile-meta-item { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
 
-.profile-avatar {
-    width: 96px;
-    height: 96px;
-    border-radius: 50%;
-    object-fit: cover;
-    border: 2px solid var(--border-hover);
-    transition: var(--transition);
-    display: block;
-}
-
-.profile-avatar:hover { border-color: var(--accent-dim); }
-
-.online-indicator {
-    position: absolute;
-    bottom: 4px;
-    right: 4px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    border: 2px solid var(--bg-card);
-}
-
-.online-indicator.online { background: var(--success); }
-.online-indicator.offline { background: var(--text-muted); }
-
-.profile-info { flex: 1; min-width: 200px; }
-.profile-name { font-size: 22px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.profile-handle { font-size: 13px; color: var(--text-secondary); margin-bottom: 2px; display: flex; align-items: center; gap: 6px; }
-.profile-meta { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
-.profile-meta-item { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
-
-.about-section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+.about-section { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 .about-text { font-size: 14px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
 .about-empty { font-size: 13px; color: var(--text-muted); font-style: italic; }
+.about-edit-form { margin-top: 16px; }
 
-.about-edit-form { margin-top: 12px; }
-.about-edit-form textarea { min-height: 80px; font-size: 13px; }
+.admin-form-group { margin-bottom: 14px; }
+.admin-form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.admin-form-row input, .admin-form-row select { flex: 1; min-width: 140px; }
 
-.admin-form-group { margin-bottom: 12px; }
-.admin-form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-.admin-form-row input, .admin-form-row select { flex: 1; min-width: 120px; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 14px; }
 
-.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+.paste-content { font-family: 'Courier New', Courier, monospace; font-size: 14px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.2); padding: 20px; border-radius: var(--radius); border: 1px solid var(--border); margin-top: 16px; }
+.code-editor { font-family: 'Courier New', Courier, monospace; width: 100%; height: 420px; padding: 16px; background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; color: var(--text-primary); font-size: 14px; line-height: 1.5; }
 
-.paste-content { font-family: 'Courier New', Courier, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; color: var(--text-secondary); background: var(--bg-input); padding: 16px; border-radius: var(--radius); border: 1px solid var(--border); margin-top: 12px; }
-.code-editor { font-family: 'Courier New', Courier, monospace; width: 100%; height: 400px; padding: 14px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; color: var(--text-primary); font-size: 13px; }
+.empty-state { text-align: center; padding: 56px 28px; color: var(--text-secondary); }
+.empty-state i { font-size: 44px; color: var(--text-muted); margin-bottom: 16px; display: block; }
+.empty-state h3 { font-size: 17px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.empty-state p { font-size: 14px; color: var(--text-muted); }
 
-.empty-state { text-align: center; padding: 48px 24px; color: var(--text-secondary); }
-.empty-state i { font-size: 40px; color: var(--text-muted); margin-bottom: 12px; display: block; }
-.empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
-.empty-state p { font-size: 13px; color: var(--text-muted); }
+.load-more { display: flex; justify-content: center; margin-top: 24px; }
 
-.load-more { display: flex; justify-content: center; margin-top: 20px; }
-
-/* Spinner for async load */
 .spinner {
-    width: 20px; height: 20px;
-    border: 2px solid var(--border);
+    width: 22px; height: 22px;
+    border: 2px solid rgba(255,255,255,0.1);
     border-top-color: var(--text-secondary);
     border-radius: 50%;
     animation: spin 0.6s linear infinite;
@@ -862,20 +836,20 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.15); }
 
 @media (max-width: 768px) {
-    :root { --sidebar-width: 56px; --header-height: 56px; }
-    .sidebar { padding: 16px 8px; }
+    :root { --sidebar-width: 64px; --header-height: 60px; }
+    .sidebar { padding: 20px 8px; }
     .nav-section { display: none; }
-    .nav-item { padding: 10px; justify-content: center; }
-    .nav-item i { width: auto; font-size: 16px; }
+    .nav-item { padding: 12px; justify-content: center; border-radius: var(--radius); }
+    .nav-item i { font-size: 18px; }
     .nav-item span { display: none; }
-    .main-content { padding: 20px 16px 80px 16px; }
-    .card { padding: 18px; }
+    .main-content { padding: 24px 20px 80px 20px; }
+    .card { padding: 22px; }
     .grid { grid-template-columns: 1fr; }
     .search-bar { max-width: 100%; }
 }
@@ -1034,30 +1008,32 @@ def get_layout(active):
             <div class="logo-dot-2"></div>
             <div class="logo-dot-3"></div>
         </div>
-        <div style="display:flex;align-items:center;gap:12px;">
+        <div style="display:flex;align-items:center;gap:16px;">
             {currency_html}
             <div class="user-info" onclick="location.href='/profile/{u}'">
                 <img src="{pfp}" class="user-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
                 <span class="username">{display_name}</span>
-                <i class="fas fa-chevron-down" style="font-size:10px; color:var(--text-muted);"></i>
+                <i class="fas fa-chevron-down" style="font-size:11px; color:var(--text-muted);"></i>
             </div>
         </div>
     </div>'''
 
-    ann_html = f'<div class="announcement"><i class="fas fa-circle" style="font-size:6px;"></i> {ann}</div>' if ann else ''
+    ann_html = f'<div class="announcement"><i class="fas fa-bullhorn"></i> {ann}</div>' if ann else ''
 
     tabs = [("/", "Dashboard", "fa-home"), ("/games", "Games", "fa-gamepad"),
             ("/pastebin", "Pastebin", "fa-paste"), ("/redeem", "Redeem", "fa-ticket"),
             ("/chat", "Chat", "fa-comments"),
             ("/users", "Users", "fa-users"), ("/create", "Create", "fa-plus")]
     if is_user_admin:
-        tabs.insert(2, ("/admin", "Admin", "fa-crown"))
+        tabs.insert(2, ("/admin", "Admin Panel", "fa-crown"))
 
     nav_items = []
     for url, name, icon in tabs:
-        active_class = "active" if active == name else ""
-        dot = '<span class="pending-dot"></span>' if name == "Admin" and pending_count > 0 else ''
-        nav_items.append(f'<a href="{url}" class="nav-item {active_class}"><i class="fas {icon}"></i><span>{name}</span>{dot}</a>')
+        display_tab_name = "Admin" if name == "Admin Panel" else name
+        active_name = "Admin" if name == "Admin Panel" else name
+        active_class = "active" if active == active_name else ""
+        dot = '<span class="pending-dot"></span>' if display_tab_name == "Admin" and pending_count > 0 else ''
+        nav_items.append(f'<a href="{url}" class="nav-item {active_class}"><i class="fas {icon}"></i><span>{display_tab_name}</span>{dot}</a>')
 
     sidebar = f'''<div class="sidebar">
         <div class="nav-section">Menu</div>
@@ -1091,11 +1067,11 @@ def home():
     currency = get_user_currency(u)
     content = f'''
     <div class="welcome-card card">
-        <div class="welcome-icon"><i class="fas fa-terminal"></i></div>
-        <div class="welcome-title">Hey, {display_name}.</div>
-        <p class="welcome-text">Welcome back to your dashboard. Explore games, drop pastes, and connect with the network.</p>
-        <div style="margin-top:20px;padding:12px;background:rgba(192,144,64,0.1);border-radius:var(--radius);display:inline-block;">
-            <span style="color:var(--warning);font-size:14px;font-weight:600;"><i class="fas fa-coins"></i> Balance: {currency:,} coins</span>
+        <div class="welcome-icon"><i class="fas fa-code" style="color: var(--text-primary);"></i></div>
+        <div class="welcome-title">Welcome, {display_name}.</div>
+        <p class="welcome-text">Access your personal home area here. Review available games, manage text entries, or browse the member directory.</p>
+        <div style="margin-top:24px;padding:12px 20px;background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.15);border-radius:var(--radius);display:inline-block;">
+            <span style="color:var(--warning);font-size:15px;font-weight:600;"><i class="fas fa-coins"></i> Balance: {currency:,} coins</span>
         </div>
     </div>'''
     return layout_page("Dashboard", content)
@@ -1128,23 +1104,25 @@ def redeem():
     msg_html = ''
     if message:
         color = 'var(--success)' if msg_type == 'success' else 'var(--danger)'
-        msg_html = f'<div style="padding:10px;margin-bottom:16px;background:rgba({ "85,176,85" if msg_type == "success" else "224,85,85" },0.1);border:1px solid {color};border-radius:var(--radius);color:{color};font-size:13px;">{message}</div>'
+        border_color = 'rgba(16, 185, 129, 0.2)' if msg_type == 'success' else 'rgba(239, 68, 68, 0.2)'
+        bg_color = 'rgba(16, 185, 129, 0.06)' if msg_type == 'success' else 'rgba(239, 68, 68, 0.06)'
+        msg_html = f'<div style="padding:12px;margin-bottom:20px;background:{bg_color};border:1px solid {border_color};border-radius:var(--radius);color:{color};font-size:14px;">{message}</div>'
     
     content = f'''
     <div class="page-title"><i class="fas fa-ticket"></i> Redeem Code</div>
-    <div class="card" style="max-width:500px;">
-        <div style="text-align:center;margin-bottom:20px;">
-            <div style="font-size:32px;color:var(--warning);margin-bottom:8px;"><i class="fas fa-coins"></i></div>
-            <div style="font-size:18px;font-weight:700;color:var(--text-primary);">Current Balance</div>
-            <div style="font-size:28px;font-weight:800;color:var(--warning);margin-top:4px;">{currency:,} coins</div>
+    <div class="card" style="max-width:500px;margin: 0 auto;">
+        <div style="text-align:center;margin-bottom:24px;">
+            <div style="font-size:36px;color:var(--warning);margin-bottom:8px;"><i class="fas fa-coins"></i></div>
+            <div style="font-size:16px;font-weight:700;color:var(--text-primary);text-transform:uppercase;letter-spacing:0.5px;">Current Balance</div>
+            <div style="font-size:32px;font-weight:800;color:var(--warning);margin-top:4px;">{currency:,} coins</div>
         </div>
         {msg_html}
         <form method="post">
             <div class="form-group">
                 <label>Promo Code</label>
-                <input type="text" name="code" placeholder="Enter code..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:2px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
+                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
             </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Redeem</button>
+            <button type="submit" class="btn btn-primary" style="width:100%;height:44px;">Redeem Code</button>
         </form>
     </div>'''
     return layout_page("Redeem", content)
@@ -1169,12 +1147,12 @@ def games():
     content = f'''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <div class="search-bar">
                 <i class="fas fa-search"></i>
                 <input type="text" id="game-search" placeholder="Search games..." autocomplete="off">
             </div>
-            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create ({GAME_CREATION_COST} <i class="fas fa-coins"></i>)</a>
+            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game ({GAME_CREATION_COST} <i class="fas fa-coins"></i>)</a>
         </div>
     </div>
     <div class="search-count" id="game-count"></div>
@@ -1209,14 +1187,14 @@ def games():
 
     function buildCard(g) {{
         const editLinks = g.can_edit ? `
-            <div style="padding:0 14px 12px;">
-                <a href="/edit/${{g.id}}" class="manage-link" onclick="event.stopPropagation()">
-                    <i class="fas fa-pen"></i> Edit
+            <div style="padding:0 16px 14px; display:flex; gap:12px; border-top:1px solid var(--border); background:rgba(0,0,0,0.05); margin-top:4px; padding-top:10px;">
+                <a href="/edit/${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
+                    <i class="fas fa-pen" style="font-size:11px; margin-right:4px;"></i> Edit
                 </a>
-                <a href="/delete_game/${{g.id}}" class="manage-link"
+                <a href="/delete_game/${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
                    onclick="event.stopPropagation();return confirm('Delete this game?')"
                    style="color:var(--danger);">
-                    <i class="fas fa-trash"></i> Delete
+                    <i class="fas fa-trash" style="font-size:11px; margin-right:4px;"></i> Delete
                 </a>
             </div>` : '';
         return `
@@ -1227,7 +1205,7 @@ def games():
             <div class="media-creator">
                 <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
             </div>
-            ${{editLinks}}
+            ${editLinks}
         </div>`;
     }}
 
@@ -1344,7 +1322,8 @@ def profile(name):
     last_online_ts = target.get('last_online')
     last_online_str = format_last_online(last_online_ts)
     is_online = last_online_ts and (time.time() - float(last_online_ts)) < 180
-    online_status = '<span style="color:var(--success);font-size:12px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-muted);font-size:12px;">Last seen {last_online_str}</span>'
+    online_indicator_color = 'var(--success)' if is_online else 'var(--text-muted)'
+    online_status = '<span style="color:var(--success);font-size:13px;font-weight:600;">Online</span>' if is_online else f'<span style="color:var(--text-secondary);font-size:13px;">Last seen {last_online_str}</span>'
 
     about_text = target.get('about', '') or ''
     import html as html_module
@@ -1353,21 +1332,21 @@ def profile(name):
     if is_own_profile:
         about_block = f'''
         <div class="about-section">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">About</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.8px;">About Summary</span>
                 <button class="btn btn-ghost" onclick="document.getElementById('about-edit').style.display=document.getElementById('about-edit').style.display==='none'?'block':'none';document.getElementById('about-view').style.display=document.getElementById('about-view').style.display==='none'?'block':'none';">
                     <i class="fas fa-pen"></i> Edit
                 </button>
             </div>
             <div id="about-view">
-                {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">No about yet. Click Edit to add one.</p>'}
+                {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">No summary added yet. Click edit to add descriptions.</p>'}
             </div>
             <div id="about-edit" style="display:none;" class="about-edit-form">
                 <form method="post">
                     <textarea name="about" placeholder="Write something about yourself..." maxlength="500">{safe_about}</textarea>
-                    <div style="display:flex;gap:8px;margin-top:8px;">
-                        <button type="submit" class="btn btn-primary" style="padding:7px 16px;font-size:12px;">Save</button>
-                        <button type="button" class="btn btn-ghost" onclick="document.getElementById('about-edit').style.display='none';document.getElementById('about-view').style.display='block';">Cancel</button>
+                    <div style="display:flex;gap:10px;margin-top:12px;">
+                        <button type="submit" class="btn btn-primary" style="padding:8px 18px;font-size:13px;">Save Details</button>
+                        <button type="button" class="btn btn-secondary" style="padding:8px 18px;font-size:13px;" onclick="document.getElementById('about-edit').style.display='none';document.getElementById('about-view').style.display='block';">Cancel</button>
                     </div>
                 </form>
             </div>
@@ -1375,25 +1354,26 @@ def profile(name):
     else:
         about_block = f'''
         <div class="about-section">
-            <div style="margin-bottom:10px;">
-                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">About</span>
+            <div style="margin-bottom:12px;">
+                <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.8px;">About Summary</span>
             </div>
-            {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user hasn\'t written anything yet.</p>'}
+            {f'<p class="about-text">{safe_about}</p>' if about_text else '<p class="about-empty">This user has not written a summary yet.</p>'}
         </div>'''
 
     content = f'''
     <div class="page-title"><i class="fas fa-user"></i> Profile</div>
-    <div class="card">
+    <div class="card" style="max-width: 680px; margin: 0 auto;">
         <div class="profile-header">
             <div class="profile-avatar-wrap">
                 <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+                <div style="position:absolute; bottom:2px; right:2px; width:14px; height:14px; background:{online_indicator_color}; border:3px solid #141423; border-radius:50%;"></div>
             </div>
             <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
                 <div class="profile-handle"><i class="fas fa-at" style="width:14px;"></i> {name}</div>
-                <div class="profile-handle"><strong>(R):</strong> {rbx if rbx else "Unlinked"}</div>
+                <div class="profile-handle"><i class="fab fa-roblox" style="width:14px;"></i> {rbx if rbx else "Not Linked"}</div>
                 <div class="profile-meta">
-                    <div class="profile-meta-item"><i class="fas fa-circle" style="font-size:8px;color:{'var(--success)' if is_online else 'var(--text-muted)'};"></i> {online_status}</div>
+                    <div class="profile-meta-item">{online_status}</div>
                 </div>
             </div>
         </div>
@@ -1411,15 +1391,15 @@ def users():
         <div class="page-title"><i class="fas fa-users"></i> Community</div>
         <div class="search-bar">
             <i class="fas fa-search"></i>
-            <input type="text" id="user-search" placeholder="Search users..." autocomplete="off">
+            <input type="text" id="user-search" placeholder="Search members..." autocomplete="off">
         </div>
     </div>
     <div class="search-count" id="user-count"></div>
     <div class="grid" id="users-grid"></div>
     <div class="empty-state" id="users-empty" style="display:none;">
         <i class="fas fa-users"></i>
-        <h3>No users found</h3>
-        <p>Try a different search term.</p>
+        <h3>No members found</h3>
+        <p>Try a different name or criteria.</p>
     </div>
 
     <script>
@@ -1440,12 +1420,12 @@ def users():
                 <i class="fas fa-crown"></i> Admin</span>`
             : '';
         const banTag = u.banned
-            ? `<div style="padding:0 14px 12px;">
+            ? `<div style="padding:0 16px 14px;">
                 <span class="badge badge-danger">Suspended</span></div>`
             : '';
         const onlineDot = u.online
-            ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;
-                background:var(--success);margin-right:4px;vertical-align:middle;"></span>`
+            ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;
+                background:var(--success);margin-right:6px;vertical-align:middle;box-shadow: 0 0 6px var(--success);"></span>`
             : '';
         return `
         <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
@@ -1454,11 +1434,11 @@ def users():
             <div class="media-title">
                 ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
             </div>
-            <div class="media-creator" style="padding-bottom:2px;">
+            <div class="media-creator" style="padding-bottom:4px;">
                 <i class="fas fa-at"></i> ${{escHtml(u.username)}}
             </div>
-            <div class="media-creator" style="padding-top:0;padding-bottom:0;">
-                <strong>(R):</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Unlinked'}}
+            <div class="media-creator" style="padding-top:0;padding-bottom:14px; font-size:12px;">
+                <strong style="color:var(--text-muted)">R:</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Not Linked'}}
             </div>
             ${{banTag}}
         </div>`;
@@ -1484,7 +1464,7 @@ def users():
             const q = document.getElementById('user-search').value.trim();
             count.textContent = q
                 ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"`
-                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}}`;
+                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}} enrolled`;
         }}
     }}
 
@@ -1534,13 +1514,13 @@ def link_roblox():
             invalidate_user_cache(session['u'])
             return redirect(url_for('home'))
     body = f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
-    <div class="card" style="width:380px;text-align:center;">
-        <i class="fab fa-roblox" style="font-size:40px;color:var(--accent-dim);margin-bottom:16px;"></i>
-        <div class="welcome-title" style="font-size:20px;margin-bottom:6px;">Link Roblox</div>
-        <p style="color:var(--text-secondary);margin-bottom:24px;font-size:13px;">Enter your Roblox username to continue</p>
+    <div class="card" style="width:400px;text-align:center; padding: 36px 32px;">
+        <i class="fab fa-roblox" style="font-size:44px;color:var(--text-primary);margin-bottom:20px;"></i>
+        <div class="welcome-title" style="font-size:22px;margin-bottom:8px;">Link Identity</div>
+        <p style="color:var(--text-secondary);margin-bottom:24px;font-size:14px; line-height: 1.6;">Provide your standard username identifier to connect accounts and establish profiles.</p>
         <form method="post">
-            <div class="form-group"><input type="text" name="rbx_user" placeholder="Roblox username" required autofocus maxlength="50"></div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Link Account</button>
+            <div class="form-group"><input type="text" name="rbx_user" placeholder="Enter username" style="text-align:center;" required autofocus maxlength="50"></div>
+            <button type="submit" class="btn btn-primary" style="width:100%; height:44px;">Link Account</button>
         </form>
     </div></div>'''
     return render(body)
@@ -1583,24 +1563,24 @@ def login():
                 else:
                     error = "Invalid username or password."
 
-    error_html = f'<p style="color:var(--danger);font-size:13px;margin-bottom:16px;padding:10px;background:rgba(224,85,85,0.08);border-radius:var(--radius);border:1px solid rgba(224,85,85,0.2);">{error}</p>' if error else ''
+    error_html = f'<p style="color:var(--danger);font-size:13px;margin-bottom:20px;padding:12px;background:rgba(239, 68, 68,0.06);border-radius:var(--radius);border:1px solid rgba(239, 68, 68,0.2); text-align:center;">{error}</p>' if error else ''
     body = f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
-    <div class="card" style="width:360px;">
-        <div style="text-align:center;margin-bottom:28px;">
-            <div style="display:flex;justify-content:center;gap:6px;margin-bottom:12px;">
+    <div class="card" style="width:380px; padding: 40px 32px;">
+        <div style="text-align:center;margin-bottom:32px;">
+            <div style="display:flex;justify-content:center;gap:6px;margin-bottom:16px;">
                 <div class="logo-dot"></div><div class="logo-dot-2"></div><div class="logo-dot-3"></div>
             </div>
-            <p style="color:var(--text-muted);font-size:12px;text-transform:uppercase;letter-spacing:1px;">Sign in to continue</p>
+            <p style="color:var(--text-secondary);font-size:13px;text-transform:uppercase;letter-spacing:1.5px; font-weight: 600;">Sign in to continue</p>
         </div>
         {error_html}
         <form method="post">
             <div class="form-group"><label>Username</label><input name="u" placeholder="Enter username" required autofocus maxlength="50"></div>
             <div class="form-group"><label>Password</label><input type="password" name="p" placeholder="Enter password" required></div>
-            <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">Sign In</button>
+            <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px; height:44px;">Sign In</button>
         </form>
-        <div style="margin-top:20px;display:flex;flex-direction:column;gap:8px;">
-            <a href="/apply" style="display:block;text-align:center;padding:9px;border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Apply for Access</a>
-            <a href="/application_status" style="display:block;text-align:center;padding:9px;border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Check Application Status</a>
+        <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px;">
+            <a href="/apply" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Apply for Access</a>
+            <a href="/application_status" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Check Entry Status</a>
         </div>
     </div></div>'''
     return render(body)
@@ -1630,15 +1610,15 @@ def reset_password():
             return redirect(url_for('home'))
     error_html = f'<p style="color:var(--danger);font-size:13px;margin-bottom:16px;">{error}</p>' if error else ''
     body = f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
-    <div class="card" style="width:380px;text-align:center;">
-        <i class="fas fa-key" style="font-size:36px;color:var(--accent-dim);margin-bottom:16px;"></i>
-        <div class="welcome-title" style="font-size:20px;margin-bottom:6px;">Set New Password</div>
-        <p style="color:var(--text-secondary);margin-bottom:20px;font-size:13px;">Your account requires a password reset.</p>
+    <div class="card" style="width:400px;text-align:center; padding: 40px 32px;">
+        <i class="fas fa-key" style="font-size:40px;color:var(--text-primary);margin-bottom:20px;"></i>
+        <div class="welcome-title" style="font-size:22px;margin-bottom:8px;">Set New Password</div>
+        <p style="color:var(--text-secondary);margin-bottom:24px;font-size:14px;">Your account requires a password modification update.</p>
         {error_html}
         <form method="post" style="text-align:left;">
             <div class="form-group"><label>New Password</label><input type="password" name="new_password" placeholder="New password" required autofocus maxlength="100"></div>
             <div class="form-group"><label>Confirm Password</label><input type="password" name="confirm_password" placeholder="Confirm password" required></div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Update Password</button>
+            <button type="submit" class="btn btn-primary" style="width:100%; height:44px; margin-top:6px;">Update Password</button>
         </form>
     </div></div>'''
     return render(body)
@@ -1656,12 +1636,12 @@ def banned_page():
     <div class="ban-notice">
         <i class="fas fa-ban"></i>
         <h1>Suspended</h1>
-        <p><strong style="color:var(--text-primary);">Reason:</strong> {ban_info.get("reason","No reason given")}</p>
+        <p><strong style="color:var(--text-primary);">Reason:</strong> {ban_info.get("reason","No reason specified")}</p>
         <p><strong style="color:var(--text-primary);">Duration:</strong> {expiry}</p>
         <p><strong style="color:var(--text-primary);">Issued by:</strong> {ban_info.get("issued_by","Admin")}</p>
         <hr>
-        <p>If you believe this is a mistake, contact support.</p>
-        <a href="/logout" class="btn btn-secondary" style="margin-top:20px;">Return to Login</a>
+        <p>If you believe this decision is an error, please reach out to assistance channels.</p>
+        <a href="/logout" class="btn btn-secondary" style="margin-top:24px; width: 100%;">Return to Login</a>
     </div></div>'''
     return render(body)
 
@@ -1674,16 +1654,16 @@ def apply():
         interests = request.form.get('interests', '').strip()
         
         if not all([username, password, about, interests]):
-            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">All fields are required.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">All form areas must be completed.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         
         if len(username) < 2 or len(username) > 50:
-            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">Username must be 2-50 characters.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">Username choice must be 2 to 50 characters.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         
         if len(about) > 1000 or len(interests) > 1000:
-            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">About or interests too long.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Error</h2><p style="color:var(--danger);margin-bottom:20px;">Descriptions exceed character length limits.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         
         if get_user(username):
-            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Username Taken</h2><p style="color:var(--danger);margin-bottom:20px;">Please choose a different username.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
+            return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Username Taken</h2><p style="color:var(--danger);margin-bottom:20px;">That username choice is already in use.</p><a href="/apply" class="btn btn-primary">Try Again</a></div></div>')
         
         existing = execute_query(
             "SELECT * FROM applications WHERE username = %s;",
@@ -1692,7 +1672,7 @@ def apply():
         )
         if existing:
             status = existing.get('status', 'pending').title()
-            return render(f'<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Already Applied</h2><p style="color:var(--text-secondary);margin-bottom:8px;">Status: <strong>{status}</strong></p><a href="/login" class="btn btn-primary">Go to Login</a></div></div>')
+            return render(f'<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Already Applied</h2><p style="color:var(--text-secondary);margin-bottom:16px;">Status: <strong>{status}</strong></p><a href="/login" class="btn btn-primary">Go to Login</a></div></div>')
         
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
         execute_query(
@@ -1701,22 +1681,22 @@ def apply():
             commit=True
         )
         session['last_applied_id'] = app_id
-        return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:420px;text-align:center;"><i class="fas fa-check-circle" style="font-size:40px;color:var(--success);margin-bottom:16px;"></i><div class="welcome-title" style="font-size:20px;margin-bottom:8px;">Application Submitted</div><p style="color:var(--text-secondary);margin-bottom:6px;font-size:13px;">Your application is under review.</p><p style="color:var(--text-muted);margin-bottom:20px;font-size:12px;">ID: <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px;">{app_id}</code></p><a href="/application_status" class="btn btn-secondary" style="margin-right:8px;">Check Status</a><a href="/login" class="btn btn-primary">Login</a></div></div>''')
+        return render(f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:440px;text-align:center; padding: 40px 32px;"><i class="fas fa-check-circle" style="font-size:44px;color:var(--success);margin-bottom:20px;"></i><div class="welcome-title" style="font-size:22px;margin-bottom:10px;">Form Submitted</div><p style="color:var(--text-secondary);margin-bottom:8px;font-size:14px;">Your application has been received and is under review.</p><p style="color:var(--text-muted);margin-bottom:24px;font-size:13px;">Form Identifier: <code style="background:rgba(0,0,0,0.2);border:1px solid var(--border);padding:4px 8px;border-radius:4px;">{app_id}</code></p><div style="display:flex; gap:10px; justify-content:center;"><a href="/application_status" class="btn btn-secondary">Check Status</a><a href="/login" class="btn btn-primary">Login</a></div></div></div>''')
 
     body = '''<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg-primary);padding:40px 16px;">
-    <div class="card" style="width:480px;">
-        <div style="margin-bottom:24px;">
-            <div style="font-size:20px;font-weight:700;margin-bottom:4px;">Apply for Access</div>
-            <p style="color:var(--text-secondary);font-size:13px;">Fill out the form below to request an account.</p>
+    <div class="card" style="width:500px; padding:36px 32px;">
+        <div style="margin-bottom:28px;">
+            <div style="font-size:22px;font-weight:700;margin-bottom:6px;">Apply for Access</div>
+            <p style="color:var(--text-secondary);font-size:14px;">Provide details to request website account access.</p>
         </div>
         <form method="post">
             <div class="form-group"><label>Username</label><input name="username" placeholder="Choose a username" required minlength="2" maxlength="50"></div>
             <div class="form-group"><label>Password</label><input type="password" name="password" placeholder="Create a password" required minlength="3"></div>
-            <div class="form-group"><label>About You</label><textarea name="about" placeholder="Tell us about yourself..." required maxlength="1000"></textarea></div>
-            <div class="form-group"><label>Interests</label><textarea name="interests" placeholder="What are your interests?" required maxlength="1000"></textarea></div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Submit Application</button>
+            <div class="form-group"><label>About Description</label><textarea name="about" placeholder="Tell us about yourself..." required maxlength="1000"></textarea></div>
+            <div class="form-group"><label>Interests & Background</label><textarea name="interests" placeholder="What are your areas of interest?" required maxlength="1000"></textarea></div>
+            <button type="submit" class="btn btn-primary" style="width:100%; height:44px; margin-top:4px;">Submit Form</button>
         </form>
-        <p style="margin-top:16px;text-align:center;"><a href="/login" style="color:var(--text-secondary);text-decoration:none;font-size:13px;">Already have an account?</a></p>
+        <p style="margin-top:20px;text-align:center;"><a href="/login" style="color:var(--text-secondary);text-decoration:none;font-size:13px; font-weight:500;">Return to Login</a></p>
     </div></div>'''
     return render(body)
 
@@ -1725,17 +1705,17 @@ def application_status():
     def status_card(app_data):
         status = app_data.get('status', 'pending')
         color = 'var(--success)' if status == 'accepted' else 'var(--danger)' if status == 'denied' else 'var(--warning)'
-        msg = 'Your application is under review.' if status == 'pending' else 'Accepted! You can now log in.' if status == 'accepted' else 'Your application was denied.'
+        msg = 'Your application entry is currently under active evaluation.' if status == 'pending' else 'Approved! You are now cleared to log in.' if status == 'accepted' else 'Your entry request was not approved.'
         ts = datetime.fromtimestamp(app_data.get('timestamp', time.time())).strftime('%Y-%m-%d %H:%M')
         return f'''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
-        <div class="card" style="width:420px;text-align:center;">
-            <div style="font-size:20px;font-weight:700;margin-bottom:16px;">Application Status</div>
-            <p style="color:{color};font-weight:600;margin-bottom:8px;">{status.title()}</p>
-            <p style="color:var(--text-secondary);font-size:13px;margin-bottom:4px;">Username: <strong style="color:var(--text-primary);">{app_data.get("username","")}</strong></p>
-            <p style="color:var(--text-muted);font-size:12px;margin-bottom:16px;">Submitted: {ts}</p>
-            <p style="color:var(--text-secondary);font-size:13px;margin-bottom:20px;">{msg}</p>
-            <a href="/application_status" class="btn btn-secondary" style="margin-right:8px;">Check Another</a>
-            <a href="/login" class="btn btn-primary">Login</a>
+        <div class="card" style="width:440px;text-align:center; padding: 40px 32px;">
+            <div style="font-size:22px;font-weight:700;margin-bottom:20px;">Request Status</div>
+            <div style="display:inline-block; padding: 4px 14px; background: rgba(255,255,255,0.02); border:1px solid var(--border); border-radius: 6px; color:{color};font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:18px;">{status}</div>
+            <p style="color:var(--text-secondary);font-size:14px;margin-bottom:6px;">Username: <strong style="color:var(--text-primary);">{app_data.get("username","")}</strong></p>
+            <p style="color:var(--text-muted);font-size:13px;margin-bottom:18px;">Submitted on: {ts}</p>
+            <p style="color:var(--text-secondary);font-size:14px;margin-bottom:24px; line-height:1.6;">{msg}</p>
+            <div style="display:flex; gap:10px; justify-content:center;"><a href="/application_status" class="btn btn-secondary">Check Another</a>
+            <a href="/login" class="btn btn-primary">Login</a></div>
         </div></div>'''
 
     if request.method == 'POST':
@@ -1743,7 +1723,7 @@ def application_status():
         result = execute_query("SELECT * FROM applications WHERE app_id = %s;", (app_id,), fetch_one=True)
         if result:
             return render(status_card(dict(result)))
-        return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Not Found</h2><p style="color:var(--danger);margin-bottom:20px;">No application found with that ID.</p><a href="/application_status" class="btn btn-primary">Try Again</a></div></div>')
+        return render('<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);"><div class="card" style="width:400px;text-align:center;"><h2 style="margin-bottom:12px;">Not Found</h2><p style="color:var(--danger);margin-bottom:20px;">No match found for that identification reference.</p><a href="/application_status" class="btn btn-primary">Try Again</a></div></div>')
 
     last_app_id = session.get('last_applied_id')
     if last_app_id:
@@ -1752,14 +1732,14 @@ def application_status():
             return render(status_card(dict(result)))
 
     body = '''<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-primary);">
-    <div class="card" style="width:420px;">
-        <div style="margin-bottom:20px;"><div style="font-size:20px;font-weight:700;margin-bottom:4px;">Check Status</div>
-        <p style="color:var(--text-secondary);font-size:13px;">Enter your application ID.</p></div>
+    <div class="card" style="width:420px; padding: 36px 32px;">
+        <div style="margin-bottom:24px;"><div style="font-size:22px;font-weight:700;margin-bottom:6px;">Check Status</div>
+        <p style="color:var(--text-secondary);font-size:14px;">Provide your form identity code reference code below.</p></div>
         <form method="post">
-            <div class="form-group"><label>Application ID</label><input name="app_id" placeholder="APP_..." required autofocus pattern="APP_[A-Za-z0-9_]+"></div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Check</button>
+            <div class="form-group"><label>Form ID Reference</label><input name="app_id" placeholder="APP_..." style="text-align:center;" required autofocus pattern="APP_[A-Za-z0-9_]+"></div>
+            <button type="submit" class="btn btn-primary" style="width:100%; height:44px;">Search Record</button>
         </form>
-        <p style="margin-top:16px;text-align:center;"><a href="/login" style="color:var(--text-secondary);text-decoration:none;font-size:13px;">Back to Login</a></p>
+        <p style="margin-top:20px;text-align:center;"><a href="/login" style="color:var(--text-secondary);text-decoration:none;font-size:13px; font-weight:500;">Back to Login</a></p>
     </div></div>'''
     return render(body)
 
@@ -1792,12 +1772,12 @@ def create_edit(gid=None):
             if get_user_currency(u) < GAME_CREATION_COST:
                 return layout_page("Create", f'''
                 <div class="page-title"><i class="fas fa-plus"></i> Create Game</div>
-                <div class="card" style="text-align:center;">
+                <div class="card" style="text-align:center; max-width:500px; margin: 0 auto;">
                     <div class="empty-state">
-                        <i class="fas fa-coins"></i>
-                        <h3>Not Enough Coins</h3>
-                        <p>You need {GAME_CREATION_COST} coins to create a game. You have {get_user_currency(u):,} coins.</p>
-                        <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
+                        <i class="fas fa-coins" style="color:var(--warning)"></i>
+                        <h3>Insufficient Balance</h3>
+                        <p>You need {GAME_CREATION_COST} coins to create a game record. Current balance: {get_user_currency(u):,} coins.</p>
+                        <a href="/redeem" class="btn btn-primary" style="margin-top:16px;">Redeem Code</a>
                     </div>
                 </div>''')
             if not spend_currency(u, GAME_CREATION_COST):
@@ -1830,18 +1810,18 @@ def create_edit(gid=None):
     currency_info = ''
     if not g:
         user_bal = get_user_currency(u)
-        currency_info = f'<div style="margin-bottom:16px;padding:10px;background:rgba(192,144,64,0.1);border-radius:var(--radius);font-size:13px;color:var(--warning);"><i class="fas fa-coins"></i> Cost: {GAME_CREATION_COST} coins | Your balance: {user_bal:,} coins</div>'
+        currency_info = f'<div style="margin-bottom:20px;padding:12px 16px;background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.15);border-radius:var(--radius);font-size:14px;color:var(--warning);"><i class="fas fa-coins"></i> Creation Cost: {GAME_CREATION_COST} coins | Your wallet balance: {user_bal:,} coins</div>'
     
     content = f'''
     <div class="page-title"><i class="fas fa-{"pen" if g else "plus"}"></i> {heading}</div>
     <div class="card">
         {currency_info}
         <form method="post">
-            <div class="form-group"><label>Game Title</label><input name="t" value="{title_val}" placeholder="Enter a title" required maxlength="200"></div>
-            <div class="form-group"><label>Thumbnail URL</label><input name="i" value="{thumb_val}" placeholder="https://..." maxlength="500"></div>
-            <div class="form-group"><label>Game Code (HTML/CSS/JS)</label><textarea name="c" class="code-editor" rows="20">{code_val}</textarea></div>
-            <div style="display:flex;gap:10px;margin-top:4px;">
-                <button type="submit" class="btn btn-primary"{' disabled' if not g and get_user_currency(u) < GAME_CREATION_COST else ''}>Save Game</button>
+            <div class="form-group"><label>Game Title</label><input name="t" value="{title_val}" placeholder="Enter a descriptive title" required maxlength="200"></div>
+            <div class="form-group"><label>Thumbnail URL</label><input name="i" value="{thumb_val}" placeholder="https://domain.com/image.png" maxlength="500"></div>
+            <div class="form-group"><label>Game Code Content (HTML/CSS/JS)</label><textarea name="c" class="code-editor" rows="25">{code_val}</textarea></div>
+            <div style="display:flex;gap:12px;margin-top:8px;">
+                <button type="submit" class="btn btn-primary"{' disabled' if not g and get_user_currency(u) < GAME_CREATION_COST else ''}>Save Code Document</button>
                 <a href="/games" class="btn btn-secondary" style="text-decoration:none;">Cancel</a>
             </div>
         </form>
@@ -1854,9 +1834,8 @@ def play(gid):
     if not game:
         return "Game not found", 404
     execute_query("UPDATE games SET plays = plays + 1 WHERE id = %s;", (gid,), commit=True)
-    # Escape the game code for the iframe
     safe_code = game.get("code", "").replace("'", "&#39;")
-    return f'''<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{{margin:0;padding:0;box-sizing:border-box;}}body{{background:#000;}}.bar{{position:fixed;top:0;left:0;right:0;background:#0d0d0d;border-bottom:1px solid #2a2a2a;padding:0 20px;height:44px;display:flex;align-items:center;justify-content:space-between;z-index:100;font-family:sans-serif;}}.bar-title{{font-size:13px;font-weight:600;color:#f0f0f0;}}.bar-btn{{background:#1e1e1e;border:1px solid #2a2a2a;padding:6px 14px;border-radius:6px;color:#f0f0f0;cursor:pointer;font-size:12px;text-decoration:none;transition:0.2s;}}.bar-btn:hover{{background:#2a2a2a;}}</style></head><body><div class="bar"><span class="bar-title">{game.get("title","")}</span><a href="/games" class="bar-btn">← Exit</a></div><iframe srcdoc='{safe_code}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="width:100%;margin-top:44px;height:calc(100vh - 44px);border:none;"></iframe></body></html>'''
+    return f'''<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{{margin:0;padding:0;box-sizing:border-box;}}body{{background:#050508;}}.bar{{position:fixed;top:0;left:0;right:0;background:rgba(15,15,22,0.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(255,255,255,0.06);padding:0 24px;height:48px;display:flex;align-items:center;justify-content:space-between;z-index:100;font-family:sans-serif;}}.bar-title{{font-size:14px;font-weight:600;color:#f3f4f6;}}.bar-btn{{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:7px 16px;border-radius:8px;color:#f3f4f6;cursor:pointer;font-size:13px;text-decoration:none;transition:0.2s; font-weight:500;}}.bar-btn:hover{{background:rgba(255,255,255,0.1);border-color:rgba(255,255,255,0.15);}}</style></head><body><div class="bar"><span class="bar-title">{game.get("title","")}</span><a href="/games" class="bar-btn">← Exit View</a></div><iframe srcdoc='{safe_code}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="width:100%;margin-top:48px;height:calc(100vh - 48px);border:none;"></iframe></body></html>'''
 
 @app.route('/chat')
 def chat():
@@ -1866,9 +1845,9 @@ def chat():
     <div class="page-title"><i class="fas fa-comments"></i> Chat</div>
     <div class="card" style="text-align:center;max-width:500px;margin:0 auto;">
         <div class="empty-state">
-            <i class="fas fa-comment-slash"></i>
-            <h3>Chat Disabled</h3>
-            <p>Temporarily unavailable. Check back soon.</p>
+            <i class="fas fa-comment-slash" style="color: var(--text-muted)"></i>
+            <h3>Room Offline</h3>
+            <p>Communication features are temporarily offline. Please check back later.</p>
         </div>
     </div>'''
     return layout_page("Chat", content)
@@ -1904,15 +1883,17 @@ def pastebin():
     for paste in user_pastes:
         created = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M')
         user_rows += f'''<tr>
-            <td>{paste.get("title") or "Untitled"}</td>
-            <td><code style="background:var(--bg-input);padding:2px 6px;border-radius:4px;font-size:11px;">{paste["id"]}</code></td>
-            <td>{created}</td>
+            <td><strong>{paste.get("title") or "Untitled Entry"}</strong></td>
+            <td><code style="background:rgba(0,0,0,0.2);border:1px solid var(--border);padding:3px 6px;border-radius:4px;font-size:12px;">{paste["id"]}</code></td>
+            <td style="color:var(--text-secondary); font-size:13px;">{created}</td>
             <td>{privacy_badge(paste["privacy"])}</td>
-            <td>{paste["views"]}</td>
+            <td style="color:var(--text-secondary);">{paste["views"]}</td>
             <td>
-                <a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;margin-right:8px;font-size:12px;"><i class="fas fa-eye"></i></a>
-                <a href="/paste/{paste["id"]}/edit" style="color:var(--text-secondary);text-decoration:none;margin-right:8px;font-size:12px;"><i class="fas fa-pen"></i></a>
-                <a href="/paste/{paste["id"]}/delete" style="color:var(--danger);text-decoration:none;font-size:12px;" onclick="return confirm('Delete?')"><i class="fas fa-trash"></i></a>
+                <div style="display:flex; gap:10px;">
+                    <a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:13px;"><i class="fas fa-eye"></i></a>
+                    <a href="/paste/{paste["id"]}/edit" style="color:var(--text-secondary);text-decoration:none;font-size:13px;"><i class="fas fa-pen"></i></a>
+                    <a href="/paste/{paste["id"]}/delete" style="color:var(--danger);text-decoration:none;font-size:13px;" onclick="return confirm('Delete entries?')"><i class="fas fa-trash"></i></a>
+                </div>
              </td>
         </tr>'''
 
@@ -1921,25 +1902,25 @@ def pastebin():
         created = datetime.fromtimestamp(paste['created_at']).strftime('%Y-%m-%d %H:%M')
         dn = get_display_name(paste['creator'])
         recent_rows += f'''<tr>
-            <td>{paste.get("title") or "Untitled"}</td>
+            <td><strong>{paste.get("title") or "Untitled Entry"}</strong></td>
             <td>{dn}</td>
-            <td>{created}</td>
-            <td>{paste["views"]}</td>
-            <td><a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:12px;"><i class="fas fa-eye"></i> View</a></td>
+            <td style="color:var(--text-secondary); font-size:13px;">{created}</td>
+            <td style="color:var(--text-secondary);">{paste["views"]}</td>
+            <td><a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:13px; font-weight:500;"><i class="fas fa-eye"></i> View</a></td>
         </tr>'''
 
     content = f'''
     <div class="section-header">
-        <div class="page-title"><i class="fas fa-paste"></i> Pastebin</div>
-        <a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste ({PASTE_CREATION_COST} <i class="fas fa-coins"></i>)</a>
+        <div class="page-title"><i class="fas fa-paste"></i> Pastebin Files</div>
+        <a href="/pastebin/create" class="btn btn-primary"><i class="fas fa-plus"></i> New Paste Entry ({PASTE_CREATION_COST} <i class="fas fa-coins"></i>)</a>
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Your Pastes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>ID</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-paste"></i><h3>No pastes yet</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Your Content Entries</h3>
+        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Identifier</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-folder-open"></i><h3>No entries found</h3><p>Create a paste file to view items here.</p></div>'}
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Recent Public Pastes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Creator</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-globe"></i><h3>No public pastes</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Recent Shared Entries</h3>
+        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Author</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-globe"></i><h3>No shared public logs</h3></div>'}
     </div>'''
     return layout_page("Pastebin", content)
 
@@ -1952,13 +1933,13 @@ def create_paste_route():
     if request.method == 'POST':
         if get_user_currency(u) < PASTE_CREATION_COST:
             return layout_page("Pastebin", f'''
-            <div class="page-title"><i class="fas fa-plus"></i> New Paste</div>
-            <div class="card" style="text-align:center;">
+            <div class="page-title"><i class="fas fa-plus"></i> New Paste Entry</div>
+            <div class="card" style="text-align:center; max-width:500px; margin: 0 auto;">
                 <div class="empty-state">
-                    <i class="fas fa-coins"></i>
-                    <h3>Not Enough Coins</h3>
-                    <p>You need {PASTE_CREATION_COST} coins to create a paste. You have {get_user_currency(u):,} coins.</p>
-                    <a href="/redeem" class="btn btn-primary" style="margin-top:12px;">Redeem Code</a>
+                    <i class="fas fa-coins" style="color:var(--warning)"></i>
+                    <h3>Insufficient Balance</h3>
+                    <p>You need {PASTE_CREATION_COST} coins to publish a text paste file. Remaining wallet balance: {get_user_currency(u):,} coins.</p>
+                    <a href="/redeem" class="btn btn-primary" style="margin-top:16px;">Redeem Code</a>
                 </div>
             </div>''')
         
@@ -1980,30 +1961,30 @@ def create_paste_route():
         return redirect(url_for('view_paste', paste_id=paste_id))
 
     user_bal = get_user_currency(u)
-    currency_info = f'<div style="margin-bottom:16px;padding:10px;background:rgba(192,144,64,0.1);border-radius:var(--radius);font-size:13px;color:var(--warning);"><i class="fas fa-coins"></i> Cost: {PASTE_CREATION_COST} coins | Your balance: {user_bal:,} coins</div>'
+    currency_info = f'<div style="margin-bottom:20px;padding:12px 16px;background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.15);border-radius:var(--radius);font-size:14px;color:var(--warning);"><i class="fas fa-coins"></i> Creation Cost: {PASTE_CREATION_COST} coins | Your wallet balance: {user_bal:,} coins</div>'
 
     content = f'''
-    <div class="page-title"><i class="fas fa-plus"></i> New Paste</div>
+    <div class="page-title"><i class="fas fa-plus"></i> New Paste Entry</div>
     <div class="card">
         {currency_info}
         <form method="post">
-            <div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Untitled paste" maxlength="200"></div>
-            <div class="form-group"><label>Content</label><textarea name="content" class="code-editor" placeholder="Paste your code or text here..." required></textarea></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
-                <div class="form-group" style="margin:0;"><label>Privacy</label>
+            <div class="form-group"><label>Title (optional)</label><input name="title" placeholder="Untitled document file" maxlength="200"></div>
+            <div class="form-group"><label>Text Document Content</label><textarea name="content" class="code-editor" placeholder="Paste your text content or raw notes here..." required></textarea></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
+                <div class="form-group" style="margin:0;"><label>Privacy View</label>
                     <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
                         <option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option>
                     </select>
                 </div>
-                <div class="form-group" style="margin:0;"><label>Expiration</label>
+                <div class="form-group" style="margin:0;"><label>Retention Limit</label>
                     <select name="expires">
                         <option value="never">Never</option><option value="10m">10 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option>
                     </select>
                 </div>
-                <div class="form-group" id="pwf" style="margin:0;display:none;"><label>Password</label><input type="password" name="password" placeholder="Set password" maxlength="100"></div>
+                <div class="form-group" id="pwf" style="margin:0;display:none;"><label>Access Password</label><input type="password" name="password" placeholder="Set file password" maxlength="100"></div>
             </div>
-            <div style="display:flex;gap:10px;">
-                <button type="submit" class="btn btn-primary" {'disabled' if user_bal < PASTE_CREATION_COST else ''}>Create Paste</button>
+            <div style="display:flex;gap:12px;">
+                <button type="submit" class="btn btn-primary" {'disabled' if user_bal < PASTE_CREATION_COST else ''}>Create New Entry</button>
                 <a href="/pastebin" class="btn btn-secondary" style="text-decoration:none;">Cancel</a>
             </div>
         </form>
@@ -2017,9 +1998,9 @@ def view_paste(paste_id):
     u = session['u']
     paste = get_paste(paste_id)
     if not paste:
-        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-paste"></i><h3>Paste Not Found</h3><p>This paste does not exist or has expired.</p></div></div>')
+        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-paste"></i><h3>Document Not Found</h3><p>This document content location is invalid or retention has expired.</p></div></div>')
     if paste['privacy'] == 'private' and paste['creator'] != u:
-        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-lock"></i><h3>Private Paste</h3><p>This paste is private.</p></div></div>')
+        return layout_page("Pastebin", '<div class="card"><div class="empty-state"><i class="fas fa-lock"></i><h3>Private Log</h3><p>Access restricted to the owner entry author.</p></div></div>')
     if paste['creator'] != u:
         execute_query("UPDATE pastes SET views = views + 1 WHERE id = %s;", (paste_id,), commit=True)
         paste['views'] += 1
@@ -2031,27 +2012,27 @@ def view_paste(paste_id):
 
     owner_btns = ''
     if paste['creator'] == u:
-        owner_btns = f'<a href="/paste/{paste_id}/edit" class="btn btn-secondary"><i class="fas fa-pen"></i> Edit</a><a href="/paste/{paste_id}/delete" class="btn btn-danger" onclick="return confirm(\'Delete?\')"><i class="fas fa-trash"></i> Delete</a>'
+        owner_btns = f'<a href="/paste/{paste_id}/edit" class="btn btn-secondary"><i class="fas fa-pen"></i> Edit</a><a href="/paste/{paste_id}/delete" class="btn btn-danger" onclick="return confirm(\'Delete entry permanently?\')"><i class="fas fa-trash"></i> Delete</a>'
 
     import html as html_module
     safe_content = html_module.escape(paste.get('content', ''))
 
     content = f'''
     <div class="section-header">
-        <div class="page-title"><i class="fas fa-paste"></i> {paste.get("title") or "Untitled"}</div>
+        <div class="page-title"><i class="fas fa-paste"></i> {paste.get("title") or "Untitled Document"}</div>
     </div>
     <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border);">
-            <div style="display:flex;gap:16px;font-size:12px;color:var(--text-muted);">
-                <span><i class="fas fa-clock"></i> {created}</span>
-                <span><i class="fas fa-eye"></i> {paste["views"]} views</span>
-                <span><i class="fas fa-hourglass"></i> {expires}</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">
+            <div style="display:flex;gap:20px;font-size:13px;color:var(--text-secondary);">
+                <span><i class="far fa-clock" style="margin-right:4px;"></i> Created: {created}</span>
+                <span><i class="far fa-eye" style="margin-right:4px;"></i> Views: {paste["views"]}</span>
+                <span><i class="far fa-hourglass" style="margin-right:4px;"></i> Retention: {expires}</span>
             </div>
         </div>
         <div class="paste-content">{safe_content}</div>
-        <div style="display:flex;gap:10px;margin-top:16px;">
+        <div style="display:flex;gap:12px;margin-top:20px;">
             {owner_btns}
-            <a href="/paste/{paste_id}/raw" target="_blank" class="btn btn-secondary"><i class="fas fa-code"></i> Raw</a>
+            <a href="/paste/{paste_id}/raw" target="_blank" class="btn btn-secondary"><i class="fas fa-code"></i> View Raw text</a>
         </div>
     </div>'''
     return layout_page("Pastebin", content)
@@ -2090,32 +2071,32 @@ def edit_paste(paste_id):
     def sel(val, opt): return 'selected' if val == opt else ''
 
     content = f'''
-    <div class="page-title"><i class="fas fa-pen"></i> Edit Paste</div>
+    <div class="page-title"><i class="fas fa-pen"></i> Edit Paste Entry</div>
     <div class="card">
         <form method="post">
-            <div class="form-group"><label>Title</label><input name="title" value="{paste.get('title') or ''}" placeholder="Untitled paste" maxlength="200"></div>
-            <div class="form-group"><label>Content</label><textarea name="content" class="code-editor" required>{paste.get('content','')}</textarea></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
-                <div class="form-group" style="margin:0;"><label>Privacy</label>
+            <div class="form-group"><label>Title Summary</label><input name="title" value="{paste.get('title') or ''}" placeholder="Untitled document" maxlength="200"></div>
+            <div class="form-group"><label>Document Text Body</label><textarea name="content" class="code-editor" required>{paste.get('content','')}</textarea></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
+                <div class="form-group" style="margin:0;"><label>Privacy View Mode</label>
                     <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
                         <option value="public" {sel(paste["privacy"],"public")}>Public</option>
                         <option value="unlisted" {sel(paste["privacy"],"unlisted")}>Unlisted</option>
                         <option value="private" {sel(paste["privacy"],"private")}>Private</option>
                     </select>
                 </div>
-                <div class="form-group" style="margin:0;"><label>Expiration</label>
+                <div class="form-group" style="margin:0;"><label>Retention Limit</label>
                     <select name="expires">
                         <option value="never" {sel(expires_option,"never")}>Never</option>
-                        <option value="10m" {sel(expires_option,"10m")}>10 min</option>
+                        <option value="10m" {sel(expires_option,"10m")}>10 minutes</option>
                         <option value="1h" {sel(expires_option,"1h")}>1 hour</option>
                         <option value="1d" {sel(expires_option,"1d")}>1 day</option>
                         <option value="1w" {sel(expires_option,"1w")}>1 week</option>
                     </select>
                 </div>
-                <div class="form-group" id="pwf" style="margin:0;display:{'block' if paste['privacy']=='private' else 'none'};"><label>Password</label><input type="password" name="password" placeholder="New password" maxlength="100"></div>
+                <div class="form-group" id="pwf" style="margin:0;display:{'block' if paste['privacy']=='private' else 'none'};"><label>Access Password</label><input type="password" name="password" placeholder="Modify file password" maxlength="100"></div>
             </div>
-            <div style="display:flex;gap:10px;">
-                <button type="submit" class="btn btn-primary">Save</button>
+            <div style="display:flex;gap:12px;">
+                <button type="submit" class="btn btn-primary">Save Document Changes</button>
                 <a href="/paste/{paste_id}" class="btn btn-secondary" style="text-decoration:none;">Cancel</a>
             </div>
         </form>
@@ -2240,7 +2221,7 @@ def admin():
                 app_id = request.form.get('app_id')
                 cur.execute("UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                             (u, time.time(), app_id))
-                conn.commit()
+                    conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
         finally:
@@ -2262,15 +2243,15 @@ def admin():
     for g in all_games:
         pos = g.get('position', 0)
         games_rows += f'''<tr class="game-row">
-            <td>{g.get('title', 'Untitled')}</td>
+            <td><strong>{g.get('title', 'Untitled')}</strong></td>
             <td>{g.get('creator', '')}</td>
-            <td>{pos}</td>
+            <td style="color:var(--text-secondary);">{pos}</td>
             <td>
-                <form method="post" style="display:inline;">
+                <form method="post" style="display:flex; gap:8px; align-items:center;">
                     <input type="hidden" name="action" value="move_game_to_position">
                     <input type="hidden" name="gid" value="{g['id']}">
-                    <input type="number" name="new_pos" value="{pos}" min="0" style="width:60px;display:inline;">
-                    <button type="submit" class="btn btn-secondary" style="padding:4px 8px;font-size:12px;">Move</button>
+                    <input type="number" name="new_pos" value="{pos}" min="0" style="width:70px; padding:6px 10px;">
+                    <button type="submit" class="btn btn-secondary" style="padding:6px 12px; font-size:13px;">Move</button>
                 </form>
              </td>
         </tr>'''
@@ -2284,23 +2265,23 @@ def admin():
         pw_status = '<span style="color:var(--warning);">Reset</span>' if u_row.get('must_reset_password') else '<span style="color:var(--success);">Set</span>'
         last_seen = format_last_online(u_row.get('last_online'))
         curr = u_row.get('currency', 0)
-        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td>{curr:,}</td><td style="color:var(--text-muted);font-size:12px;">{last_seen}</td></tr>'
+        users_rows += f'<tr><td><strong>@{name}</strong></td><td>{u_row.get("display_name", name)}</td><td>{status}</td><td>{admin_status}</td><td>{pw_status}</td><td style="color:var(--warning); font-weight:600;">{curr:,}</td><td style="color:var(--text-secondary);font-size:13px;">{last_seen}</td></tr>'
 
     promo_codes = get_all_promo_codes()
     promo_rows = ""
     for pc in promo_codes:
         uses = pc['uses']
         max_u = pc['max_uses']
-        uses_str = f"{uses}/{max_u}" if max_u > 0 else f"{uses}/∞"
+        uses_str = f"{uses} / {max_u}" if max_u > 0 else f"{uses} / ∞"
         promo_rows += f'''<tr>
-            <td><code style="background:var(--bg-input);padding:2px 8px;border-radius:4px;">{pc['code']}</code></td>
-            <td>{pc['amount']:,}</td>
-            <td>{uses_str}</td>
+            <td><code style="background:rgba(0,0,0,0.2); border:1px solid var(--border); padding:3px 8px; border-radius:4px; font-weight:600; color:var(--text-primary);">{pc['code']}</code></td>
+            <td style="color:var(--warning); font-weight:600;">{pc['amount']:,}</td>
+            <td style="color:var(--text-secondary);">{uses_str}</td>
             <td>
                 <form method="post" style="display:inline;">
                     <input type="hidden" name="action" value="delete_promo">
                     <input type="hidden" name="delete_code" value="{pc['code']}">
-                    <button type="submit" class="btn btn-danger" style="padding:4px 10px;font-size:11px;" onclick="return confirm('Delete this code?')">Delete</button>
+                    <button type="submit" class="btn btn-danger" style="padding:6px 12px; font-size:12px;" onclick="return confirm('Delete this code?')">Delete</button>
                 </form>
             </td>
         </tr>'''
@@ -2320,129 +2301,129 @@ def admin():
         status_color = 'var(--success)' if a['status'] == 'accepted' else 'var(--danger)' if a['status'] == 'denied' else 'var(--warning)'
         ts = datetime.fromtimestamp(a['timestamp']).strftime('%Y-%m-%d %H:%M')
         actions = f'''<div class="application-actions">
-            <form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-success" style="padding:6px 14px;font-size:12px;">Accept</button></form>
-            <form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-danger" style="padding:6px 14px;font-size:12px;" onclick="return confirm('Deny?')">Deny</button></form>
+            <form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-success" style="padding:6px 14px;font-size:13px;">Accept Entry</button></form>
+            <form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-danger" style="padding:6px 14px;font-size:13px;" onclick="return confirm('Deny entry form?')">Deny</button></form>
         </div>''' if show_actions else ''
         return f'''<div class="application-card">
             <div class="application-header">
-                <strong style="color:var(--text-primary);">{a["username"]}</strong>
-                <span style="color:{status_color};font-size:12px;font-weight:600;">{a["status"].upper()}</span>
+                <strong style="color:var(--text-primary); font-size:15px;">@{a["username"]}</strong>
+                <span style="color:{status_color};font-size:12px;font-weight:700; text-transform:uppercase; letter-spacing:0.5px;">{a["status"]}</span>
             </div>
-            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;"><strong style="color:var(--text-muted);">About:</strong> {a["about"]}</p>
-            <p style="font-size:13px;color:var(--text-secondary);"><strong style="color:var(--text-muted);">Interests:</strong> {a["interests"]}</p>
-            <p style="font-size:11px;color:var(--text-muted);margin-top:6px;">{ts} — ID: {a["app_id"]}</p>
+            <p style="font-size:14px;color:var(--text-secondary);margin-bottom:6px; line-height:1.6;"><strong style="color:var(--text-muted);">About description:</strong> {a["about"]}</p>
+            <p style="font-size:14px;color:var(--text-secondary); line-height:1.6;"><strong style="color:var(--text-muted);">Interests summary:</strong> {a["interests"]}</p>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">Date: {ts} — ID Code: {a["app_id"]}</p>
             {actions}
         </div>'''
 
     notify_html = ""
     if last_password and last_user:
-        notify_html += f'<div class="card" style="border-color:var(--success);"><p style="font-size:13px;">Created <strong>{last_user}</strong> — Password: <code style="background:var(--bg-input);padding:2px 8px;border-radius:4px;">{last_password}</code></p></div>'
-    if dn_updated: notify_html += f'<div class="card"><p style="font-size:13px;">Display name updated for <strong>{dn_updated}</strong>.</p></div>'
-    if admin_added: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_added}</strong> is now an admin.</p></div>'
-    if admin_removed: notify_html += f'<div class="card"><p style="font-size:13px;"><strong>{admin_removed}</strong> removed from admin.</p></div>'
+        notify_html += f'<div class="card" style="border-color:var(--success); background: rgba(16, 185, 129, 0.04);"><p style="font-size:14px; color: var(--success);">Created user entry account: <strong>{last_user}</strong> — Temporary Password key: <code style="background:rgba(0,0,0,0.3); border:1px solid rgba(16, 185, 129, 0.3); padding:3px 8px; border-radius:4px; color: var(--text-primary); font-weight:600;">{last_password}</code></p></div>'
+    if dn_updated: notify_html += f'<div class="card"><p style="font-size:14px;">Display identity name changed for user entry: <strong>{dn_updated}</strong>.</p></div>'
+    if admin_added: notify_html += f'<div class="card" style="border-color: var(--warning); background: rgba(245, 158, 11, 0.04);"><p style="font-size:14px; color: var(--warning);">Privilege role granted: <strong>{admin_added}</strong> is now listed as an administrator.</p></div>'
+    if admin_removed: notify_html += f'<div class="card"><p style="font-size:14px;">Privilege role removed: <strong>{admin_removed}</strong> has regular credentials.</p></div>'
 
     ann = get_setting("ann", "")
-    admin_tags = "".join([f'<span style="background:var(--bg-input);padding:3px 10px;border-radius:4px;font-size:12px;margin:2px;display:inline-block;">{a}</span>' for a in current_admins])
+    admin_tags = "".join([f'<span style="background:rgba(255,255,255,0.04); border:1px solid var(--border); padding:4px 12px; border-radius:6px; font-size:13px; margin:2px; display:inline-block; font-weight:500;">@{a}</span>' for a in current_admins])
 
     content = f'''
-    <div class="page-title"><i class="fas fa-crown"></i> Admin Panel</div>
+    <div class="page-title"><i class="fas fa-crown"></i> Admin Panel Area</div>
     {notify_html}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Create Promo Code</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Create Promo Code</h3>
             <form method="post"><input type="hidden" name="action" value="create_promo">
-                <div class="admin-form-group"><input type="text" name="promo_code" placeholder="Code" required style="text-transform:uppercase;" pattern="[A-Z0-9]{{4,20}}"></div>
-                <div class="admin-form-group"><input type="number" name="promo_amount" placeholder="Coin amount" required min="1"></div>
-                <div class="admin-form-group"><input type="number" name="promo_max_uses" placeholder="Max uses (0 = unlimited)" value="0" min="0"></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Create</button>
+                <div class="admin-form-group"><input type="text" name="promo_code" placeholder="Code text" required style="text-transform:uppercase;" pattern="[A-Z0-9]{{4,20}}"></div>
+                <div class="admin-form-group"><input type="number" name="promo_amount" placeholder="Coin sum allocation" required min="1"></div>
+                <div class="admin-form-group"><input type="number" name="promo_max_uses" placeholder="Max usage limit (0 = infinite)" value="0" min="0"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Create Code</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Add Currency</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Add Currency</h3>
             <form method="post"><input type="hidden" name="action" value="add_currency">
                 <div class="admin-form-group"><input type="text" name="currency_user" placeholder="Username" required></div>
-                <div class="admin-form-group"><input type="number" name="currency_amount" placeholder="Amount" required min="1"></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Add</button>
+                <div class="admin-form-group"><input type="number" name="currency_amount" placeholder="Coin sum count" required min="1"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Add Balance</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Create User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Create User Entry</h3>
             <form method="post"><input type="hidden" name="action" value="create_user">
-                <div class="admin-form-group"><input type="text" name="new_username" placeholder="Username" required minlength="2" maxlength="50"></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Create Account</button>
+                <div class="admin-form-group"><input type="text" name="new_username" placeholder="Username text" required minlength="2" maxlength="50"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Create Profile</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Announcement</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">System Alert Message</h3>
             <form method="post">
-                <div class="admin-form-group"><input type="text" name="ann" value="{ann}" placeholder="Announcement text..." maxlength="200"></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Update</button>
+                <div class="admin-form-group"><input type="text" name="ann" value="{ann}" placeholder="Alert announcement text summary..." maxlength="200"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Update Alert Banner</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Update Display Name</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Change Display Name</h3>
             <form method="post"><input type="hidden" name="action" value="update_display_name">
                 <div class="admin-form-group"><input type="text" name="dn_user" placeholder="Username" required></div>
-                <div class="admin-form-group"><input type="text" name="new_dn" placeholder="New display name" required maxlength="50"></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Update</button>
+                <div class="admin-form-group"><input type="text" name="new_dn" placeholder="New display name text" required maxlength="50"></div>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Save Profile Name</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Manage Admins</h3>
-            <form method="post" style="margin-bottom:8px;"><input type="hidden" name="action" value="add_admin">
-                <div class="admin-form-row"><input type="text" name="admin_username" placeholder="Username"><button type="submit" class="btn btn-primary">Add</button></div>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Manage Admin Roles</h3>
+            <form method="post" style="margin-bottom:12px;"><input type="hidden" name="action" value="add_admin">
+                <div class="admin-form-row"><input type="text" name="admin_username" placeholder="Username"><button type="submit" class="btn btn-primary" style="padding:0 16px; height:42px;">Grant</button></div>
             </form>
             <form method="post"><input type="hidden" name="action" value="remove_admin">
-                <div class="admin-form-row"><input type="text" name="remove_admin_username" placeholder="Username"><button type="submit" class="btn btn-danger">Remove</button></div>
+                <div class="admin-form-row"><input type="text" name="remove_admin_username" placeholder="Username"><button type="submit" class="btn btn-danger" style="padding:0 16px; height:42px;">Revoke</button></div>
             </form>
-            {f'<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:4px;">{admin_tags}</div>' if current_admins else ''}
+            {f'<div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:6px; padding-top:12px; border-top:1px solid var(--border);">{admin_tags}</div>' if current_admins else ''}
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Ban User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Suspend User Account</h3>
             <form method="post"><input type="hidden" name="action" value="ban">
                 <div class="admin-form-group"><input type="text" name="ban_user" placeholder="Username" required></div>
-                <div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason" required maxlength="200"></div>
-                <div class="admin-form-row" style="margin-bottom:10px;">
+                <div class="admin-form-group"><input type="text" name="ban_reason" placeholder="Reason details text" required maxlength="200"></div>
+                <div class="admin-form-row" style="margin-bottom:14px;">
                     <select name="ban_duration"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option><option value="permanent">Permanent</option></select>
-                    <input type="number" name="ban_duration_value" placeholder="Amount" value="1" min="1">
+                    <input type="number" name="ban_duration_value" placeholder="Count value" value="1" min="1">
                 </div>
-                <button type="submit" class="btn btn-danger" style="width:100%;">Ban User</button>
+                <button type="submit" class="btn btn-danger" style="width:100%; height:40px;">Issue Account Suspension</button>
             </form>
         </div>
         <div class="card">
-            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Unban User</h3>
+            <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Remove User Suspension</h3>
             <form method="post"><input type="hidden" name="action" value="unban">
                 <div class="admin-form-group"><input type="text" name="unban_user" placeholder="Username" required></div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Unban</button>
+                <button type="submit" class="btn btn-primary" style="width:100%; height:40px;">Restore Account Access</button>
             </form>
         </div>
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Active Promo Codes</h3>
-        {"<div class='table-container'><table><thead><tr><th>Code</th><th>Amount</th><th>Uses</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:20px;"><i class="fas fa-ticket"></i><h3>No promo codes</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Active Promo Codes List</h3>
+        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i><h3>No code entries</h3></div>'}
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Pending Applications ({len(pending_apps)})</h3>
-        {"".join([app_card(a) for a in pending_apps]) if pending_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-inbox"></i><h3>No pending applications</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Pending Account Requests ({len(pending_apps)})</h3>
+        {"".join([app_card(a) for a in pending_apps]) if pending_apps else '<div class="empty-state" style="padding:24px;"><i class="fas fa-inbox"></i><h3>No incoming requests</h3></div>'}
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">Processed Applications</h3>
-        {"".join([app_card(a, show_actions=False) for a in processed_apps]) if processed_apps else '<div class="empty-state" style="padding:20px;"><i class="fas fa-check"></i><h3>None yet</h3></div>'}
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Processed Requests Logs</h3>
+        {"".join([app_card(a, show_actions=False) for a in processed_apps]) if processed_apps else '<div class="empty-state" style="padding:24px;"><i class="fas fa-check"></i><h3>No processed entries cataloged</h3></div>'}
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">User List</h3>
-        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin</th><th>Password</th><th>Coins</th><th>Last Online</th></tr></thead><tbody>{users_rows}</tbody></table></div>
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Registered User Catalog Directory</h3>
+        <div class="table-container"><table><thead><tr><th>Username</th><th>Display Name</th><th>Status</th><th>Admin status</th><th>Password setup</th><th>Coins wallet</th><th>Last Online Time</th></tr></thead><tbody>{users_rows}</tbody></table></div>
     </div>
     <div class="card">
-        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px;">
-            Reorder Games
-            <span style="float:right; font-weight:400;">
-                <input type="text" id="gameSearch" placeholder="Search games..." style="width:200px; padding:4px 8px; font-size:12px; background:var(--bg-input); border:1px solid var(--border); border-radius:4px; color:var(--text-primary);" oninput="filterGames()">
+        <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">
+            Reorder Catalog Games
+            <span style="float:right; font-weight:400; margin-top:-6px;">
+                <input type="text" id="gameSearch" placeholder="Filter records..." style="width:200px; padding:6px 12px; font-size:13px;" oninput="filterGames()">
             </span>
         </h3>
         <div class="table-container">
             <table id="gamesTable">
-                <thead><tr><th>Title</th><th>Creator</th><th>Position</th><th>Move To</th><tr></thead>
+                <thead><tr><th>Game Title</th><th>Creator user</th><th>Order position</th><th>Action adjustment</th><tr></thead>
                 <tbody>{games_rows}</tbody>
             </table>
         </div>
