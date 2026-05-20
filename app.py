@@ -424,7 +424,7 @@ body::before {
     animation: slideDown 0.4s ease;
 }
 
-@author slideDown {
+@keyframes slideDown {
     from { transform: translateY(-100%); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
 }
@@ -2223,7 +2223,7 @@ def admin():
                 app_id = request.form.get('app_id')
                 cur.execute("UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                             (u, time.time(), app_id))
-                    conn.commit()
+                conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
         finally:
