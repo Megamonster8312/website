@@ -351,7 +351,7 @@ def get_recent_pastes(limit=20):
     )
     return [dict(r) for r in result] if result else []
 
-# --- CSS - Modern Dark Glassmorphism Architecture ---
+# --- CSS Architecture ---
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
@@ -1120,7 +1120,7 @@ def redeem():
         <form method="post">
             <div class="form-group">
                 <label>Promo Code</label>
-                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20 grandfather}}" title="4-20 uppercase letters and numbers">
+                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;height:44px;">Redeem Code</button>
         </form>
@@ -1188,24 +1188,24 @@ def games():
     function buildCard(g) {{
         const editLinks = g.can_edit ? `
             <div style="padding:0 16px 14px; display:flex; gap:12px; border-top:1px solid var(--border); background:rgba(0,0,0,0.05); margin-top:4px; padding-top:10px;">
-                <a href="/edit/${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
+                <a href="/edit/\${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
                     <i class="fas fa-pen" style="font-size:11px; margin-right:4px;"></i> Edit
                 </a>
-                <a href="/delete_game/${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
+                <a href="/delete_game/\${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
                    onclick="event.stopPropagation();return confirm('Delete this game?')"
                    style="color:var(--danger);">
                     <i class="fas fa-trash" style="font-size:11px; margin-right:4px;"></i> Delete
                 </a>
             </div>` : '';
         return `
-        <div class="game-card" onclick="location.href='/play/${{g.id}}'">
-            <img src="${{escHtml(g.thumb)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_THUMB}}'">
-            <div class="media-title">${{escHtml(g.title)}}</div>
+        <div class="game-card" onclick="location.href='/play/\${g.id}'">
+            <img src="\${escHtml(g.thumb)}" class="media-preview"
+                 onerror="this.src='${DEFAULT_THUMB}'">
+            <div class="media-title">\${escHtml(g.title)}</div>
             <div class="media-creator">
-                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
+                <i class="fas fa-user"></i> \${escHtml(g.creator_display)}
             </div>
-            ${editLinks}
+            \${editLinks}
         </div>`;
     }}
 
@@ -1216,7 +1216,7 @@ def games():
         if (btn) btn.innerHTML = '<span class="spinner"></span>';
 
         try {{
-            const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
+            const url = `/api/games?offset=\${offset}&limit=\${LIMIT}&q=\${encodeURIComponent(query)}`;
             const res = await fetch(url);
             const data = await res.json();
             total = data.total;
@@ -1231,7 +1231,7 @@ def games():
             if (data.games.length === 0 && !append) {{
                 empty.style.display = '';
                 wrap.style.display  = 'none';
-                count.textContent   = query ? `No results for "${{query}}"` : '';
+                count.textContent   = query ? `No results for "\${query}"` : '';
             }} else {{
                 empty.style.display = 'none';
                 data.games.forEach(g => {{
@@ -1243,8 +1243,8 @@ def games():
 
                 const showing = Math.min(offset, total);
                 count.textContent = query
-                    ? `${{showing}} of ${{total}} result${{total !== 1 ? 's' : ''}} for "${{query}}"`
-                    : `Showing ${{showing}} of ${{total}} game${{total !== 1 ? 's' : ''}}`;
+                    ? `\${showing} of \${total} result\${total !== 1 ? 's' : ''} for "\${query}"`
+                    : `Showing \${showing} of \${total} game\${total !== 1 ? 's' : ''}`;
 
                 wrap.style.display = offset < total ? 'flex' : 'none';
             }}
@@ -1371,7 +1371,7 @@ def profile(name):
             <div class="profile-info">
                 <div class="profile-name">{target.get("display_name", name)} {admin_badge}</div>
                 <div class="profile-handle"><i class="fas fa-at" style="width:14px;"></i> {name}</div>
-                <div class="profile-handle"><i class="fab fa-roblox" style="width:14px;"></i> {rbx if rbx else "Not Linked"}</div>
+                <div class="profile-handle"><i class="fab fa-roblox" style="width:14px;"></i> (R): {rbx if rbx else "Not Linked"}</div>
                 <div class="profile-meta">
                     <div class="profile-meta-item">{online_status}</div>
                 </div>
@@ -1428,19 +1428,19 @@ def users():
                 background:var(--success);margin-right:6px;vertical-align:middle;box-shadow: 0 0 6px var(--success);"></span>`
             : '';
         return `
-        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
-            <img src="${{escHtml(u.pfp)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_PFP}}'">
+        <div class="game-card" onclick="location.href='/profile/\${escHtml(u.username)}'">
+            <img src="\${escHtml(u.pfp)}" class="media-preview"
+                 onerror="this.src='${DEFAULT_PFP}'">
             <div class="media-title">
-                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
+                \${onlineDot}\${escHtml(u.display_name)} \${adminBadge}
             </div>
             <div class="media-creator" style="padding-bottom:4px;">
-                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
+                <i class="fas fa-at"></i> \${escHtml(u.username)}
             </div>
             <div class="media-creator" style="padding-top:0;padding-bottom:14px; font-size:12px;">
-                <strong style="color:var(--text-muted)">R:</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Not Linked'}}
+                <strong style="color:var(--text-muted)">(R):</strong>&nbsp;\${u.rbx ? escHtml(u.rbx) : 'Not Linked'}
             </div>
-            ${{banTag}}
+            \${banTag}
         </div>`;
     }}
 
@@ -1463,8 +1463,8 @@ def users():
             }});
             const q = document.getElementById('user-search').value.trim();
             count.textContent = q
-                ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"`
-                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}} enrolled`;
+                ? `\${list.length} of \${allUsers.length} user\${allUsers.length !== 1 ? 's' : ''} matching "\${q}"`
+                : `\${list.length} member\${list.length !== 1 ? 's' : ''} enrolled`;
         }}
     }}
 
@@ -2400,7 +2400,7 @@ def admin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Active Promo Codes List</h3>
-        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i> Oscar<h3>No code entries</h3></div>'}
+        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i><h3>No promo codes</h3></div>'}
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Pending Account Requests ({len(pending_apps)})</h3>
