@@ -32,8 +32,8 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 GAME_CREATION_COST = 240
 PASTE_CREATION_COST = 240
 
-# --- Connection Pooling ---
-db_pool = pool.SimpleConnectionPool(1, 20, NEON_DATABASE_URL)
+# --- Thread-Safe Connection Pooling ---
+db_pool = pool.ThreadedConnectionPool(1, 20, NEON_DATABASE_URL)
 
 def get_db():
     return db_pool.getconn()
@@ -60,7 +60,13 @@ def execute_query(query, params=None, fetch_one=False, fetch_all=False, commit=F
             result = cur.fetchall()
         if commit:
             conn.commit()
+        else:
+            conn.commit()  # Always clean up read-only transaction state blocks
         return result
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        raise e
     finally:
         if cur:
             cur.close()
@@ -131,6 +137,9 @@ def redeem_promo_code(username, code):
         cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (promo['amount'], username))
         conn.commit()
         return True, promo['amount']
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -286,6 +295,9 @@ def move_game_to_position(gid, new_pos):
             cur.execute("UPDATE games SET position = position + 1 WHERE position >= %s AND position < %s;", (new_pos, old_pos))
         cur.execute("UPDATE games SET position = %s WHERE id = %s;", (new_pos, gid))
         conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -313,7 +325,11 @@ def get_paste(paste_id):
             cur.execute("DELETE FROM pastes WHERE id = %s;", (paste_id,))
             conn.commit()
             return None
+        conn.commit()
         return paste
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -940,6 +956,10 @@ def api_games():
             games = [dict(r) for r in cur.fetchall()]
             cur.execute("SELECT COUNT(*) as cnt FROM games;")
         total = cur.fetchone()['cnt']
+        conn.commit()  # Clean up the connection state before returning it to the pool
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -1799,6 +1819,9 @@ def create_edit(gid=None):
                     (next_id, title, u, thumb, code, next_pos)
                 )
             conn.commit()
+        except Exception as e:
+            conn.rollback()
+            raise e
         finally:
             cur.close()
             return_db(conn)
@@ -2226,6 +2249,9 @@ def admin():
                 conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
+        except Exception as e:
+            conn.rollback()
+            raise e
         finally:
             cur.close()
             return_db(conn)
@@ -2292,6 +2318,10 @@ def admin():
     try:
         cur.execute("SELECT * FROM applications ORDER BY timestamp ASC;")
         all_apps = [dict(r) for r in cur.fetchall()]
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         cur.close()
         return_db(conn)
