@@ -32,8 +32,8 @@ DEFAULT_PROFILE_PIC = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbu
 GAME_CREATION_COST = 240
 PASTE_CREATION_COST = 240
 
-# --- Thread-Safe Connection Pooling ---
-db_pool = pool.ThreadedConnectionPool(1, 20, NEON_DATABASE_URL)
+# --- Connection Pooling ---
+db_pool = pool.SimpleConnectionPool(1, 20, NEON_DATABASE_URL)
 
 def get_db():
     return db_pool.getconn()
@@ -60,13 +60,7 @@ def execute_query(query, params=None, fetch_one=False, fetch_all=False, commit=F
             result = cur.fetchall()
         if commit:
             conn.commit()
-        else:
-            conn.commit()  # Always clean up read-only transaction state blocks
         return result
-    except Exception as e:
-        if conn:
-            conn.rollback()
-        raise e
     finally:
         if cur:
             cur.close()
@@ -137,9 +131,6 @@ def redeem_promo_code(username, code):
         cur.execute("UPDATE users SET currency = currency + %s WHERE username = %s;", (promo['amount'], username))
         conn.commit()
         return True, promo['amount']
-    except Exception as e:
-        conn.rollback()
-        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -295,9 +286,6 @@ def move_game_to_position(gid, new_pos):
             cur.execute("UPDATE games SET position = position + 1 WHERE position >= %s AND position < %s;", (new_pos, old_pos))
         cur.execute("UPDATE games SET position = %s WHERE id = %s;", (new_pos, gid))
         conn.commit()
-    except Exception as e:
-        conn.rollback()
-        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -325,11 +313,7 @@ def get_paste(paste_id):
             cur.execute("DELETE FROM pastes WHERE id = %s;", (paste_id,))
             conn.commit()
             return None
-        conn.commit()
         return paste
-    except Exception as e:
-        conn.rollback()
-        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -440,6 +424,7 @@ body::before {
     animation: slideDown 0.4s ease;
 }
 
+@pragma cubic-bezier
 @keyframes slideDown {
     from { transform: translateY(-100%); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
@@ -951,15 +936,12 @@ def api_games():
                 "SELECT COUNT(*) as cnt FROM games WHERE LOWER(title) LIKE LOWER(%s) OR LOWER(creator) LIKE LOWER(%s);",
                 (pattern, pattern)
             )
+            total = cur.fetchone()['cnt']
         else:
             cur.execute("SELECT * FROM games ORDER BY position ASC LIMIT %s OFFSET %s;", (limit, offset))
             games = [dict(r) for r in cur.fetchall()]
             cur.execute("SELECT COUNT(*) as cnt FROM games;")
-        total = cur.fetchone()['cnt']
-        conn.commit()  # Clean up the connection state before returning it to the pool
-    except Exception as e:
-        conn.rollback()
-        raise e
+            total = cur.fetchone()['cnt']
     finally:
         cur.close()
         return_db(conn)
@@ -1030,8 +1012,8 @@ def get_layout(active):
         </div>
         <div style="display:flex;align-items:center;gap:16px;">
             {currency_html}
-            <div class="user-info" onclick="location.href='/profile/{u}'">
-                <img src="{pfp}" class="user-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+            <div class="user-info" onclick="location.href=\'/profile/{u}\'">
+                <img src="{pfp}" class="user-avatar" onerror="this.src=\'{DEFAULT_PROFILE_PIC}\'">
                 <span class="username">{display_name}</span>
                 <i class="fas fa-chevron-down" style="font-size:11px; color:var(--text-muted);"></i>
             </div>
@@ -1208,24 +1190,24 @@ def games():
     function buildCard(g) {{
         const editLinks = g.can_edit ? `
             <div style="padding:0 16px 14px; display:flex; gap:12px; border-top:1px solid var(--border); background:rgba(0,0,0,0.05); margin-top:4px; padding-top:10px;">
-                <a href="/edit/${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
+                <a href="/edit/\${g.id}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
                     <i class="fas fa-pen" style="font-size:11px; margin-right:4px;"></i> Edit
                 </a>
-                <a href="/delete_game/${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
+                <a href="/delete_game/\${g.id}" class="manage-link" style="margin:0; color:var(--danger);"
                    onclick="event.stopPropagation();return confirm('Delete this game?')"
                    style="color:var(--danger);">
                     <i class="fas fa-trash" style="font-size:11px; margin-right:4px;"></i> Delete
                 </a>
             </div>` : '';
         return `
-        <div class="game-card" onclick="location.href='/play/${{g.id}}'">
-            <img src="${{escHtml(g.thumb)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_THUMB}}'">
-            <div class="media-title">${{escHtml(g.title)}}</div>
+        <div class="game-card" onclick="location.href='/play/\${g.id}'">
+            <img src="\${escHtml(g.thumb)}" class="media-preview"
+                 onerror="this.src='\${DEFAULT_THUMB}'">
+            <div class="media-title">\${escHtml(g.title)}</div>
             <div class="media-creator">
-                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
+                <i class="fas fa-user"></i> \${escHtml(g.creator_display)}
             </div>
-            ${editLinks}
+            \${editLinks}
         </div>`;
     }}
 
@@ -1236,7 +1218,7 @@ def games():
         if (btn) btn.innerHTML = '<span class="spinner"></span>';
 
         try {{
-            const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
+            const url = `/api/games?offset=\${offset}&limit=\${LIMIT}&q=\${encodeURIComponent(query)}`;
             const res = await fetch(url);
             const data = await res.json();
             total = data.total;
@@ -1251,7 +1233,7 @@ def games():
             if (data.games.length === 0 && !append) {{
                 empty.style.display = '';
                 wrap.style.display  = 'none';
-                count.textContent   = query ? `No results for "${{query}}"` : '';
+                count.textContent   = query ? `No results for "\${query}"` : '';
             }} else {{
                 empty.style.display = 'none';
                 data.games.forEach(g => {{
@@ -1263,8 +1245,8 @@ def games():
 
                 const showing = Math.min(offset, total);
                 count.textContent = query
-                    ? `${{showing}} of ${{total}} result${{total !== 1 ? 's' : ''}} for "${{query}}"`
-                    : `Showing ${{showing}} of ${{total}} game${{total !== 1 ? 's' : ''}}`;
+                    ? `\s\h\o\w\i\n\g \${showing} of \${total} result\${total !== 1 ? 's' : ''} for "\${query}"`
+                    : `Showing \${showing} of \${total} game\${total !== 1 ? 's' : ''}`;
 
                 wrap.style.display = offset < total ? 'flex' : 'none';
             }}
@@ -1354,7 +1336,7 @@ def profile(name):
         <div class="about-section">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
                 <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.8px;">About Summary</span>
-                <button class="btn btn-ghost" onclick="document.getElementById('about-edit').style.display=document.getElementById('about-edit').style.display==='none'?'block':'none';document.getElementById('about-view').style.display=document.getElementById('about-view').style.display==='none'?'block':'none';">
+                <button class="btn btn-ghost" onclick="document.getElementById(\'about-edit\').style.display=document.getElementById(\'about-edit\').style.display===\'none\'?\'block\':\'none\';document.getElementById(\'about-view\').style.display=document.getElementById(\'about-view\').style.display===\'none\'?\'block\':\'none\';">
                     <i class="fas fa-pen"></i> Edit
                 </button>
             </div>
@@ -1366,7 +1348,7 @@ def profile(name):
                     <textarea name="about" placeholder="Write something about yourself..." maxlength="500">{safe_about}</textarea>
                     <div style="display:flex;gap:10px;margin-top:12px;">
                         <button type="submit" class="btn btn-primary" style="padding:8px 18px;font-size:13px;">Save Details</button>
-                        <button type="button" class="btn btn-secondary" style="padding:8px 18px;font-size:13px;" onclick="document.getElementById('about-edit').style.display='none';document.getElementById('about-view').style.display='block';">Cancel</button>
+                        <button type="button" class="btn btn-secondary" style="padding:8px 18px;font-size:13px;" onclick="document.getElementById(\'about-edit\').style.display=\'none\';document.getElementById(\'about-view\').style.display=\'block\';">Cancel</button>
                     </div>
                 </form>
             </div>
@@ -1385,7 +1367,7 @@ def profile(name):
     <div class="card" style="max-width: 680px; margin: 0 auto;">
         <div class="profile-header">
             <div class="profile-avatar-wrap">
-                <img src="{full_avatar}" class="profile-avatar" onerror="this.src='{DEFAULT_PROFILE_PIC}'">
+                <img src="{full_avatar}" class="profile-avatar" onerror="this.src=\'{DEFAULT_PROFILE_PIC}\'">
                 <div style="position:absolute; bottom:2px; right:2px; width:14px; height:14px; background:{online_indicator_color}; border:3px solid #141423; border-radius:50%;"></div>
             </div>
             <div class="profile-info">
@@ -1450,19 +1432,19 @@ def users():
                 background:var(--success);margin-right:6px;vertical-align:middle;box-shadow: 0 0 6px var(--success);"></span>`
             : '';
         return `
-        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
-            <img src="${{escHtml(u.pfp)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_PFP}}'">
+        <div class="game-card" onclick="location.href='/profile/\${escHtml(u.username)}'">
+            <img src="\${escHtml(u.pfp)}" class="media-preview"
+                 onerror="this.src='\${DEFAULT_PFP}'">
             <div class="media-title">
-                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
+                \s\h\o\w\i\n\g \${onlineDot}\${escHtml(u.display_name)} \${adminBadge}
             </div>
             <div class="media-creator" style="padding-bottom:4px;">
-                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
+                <i class="fas fa-at"></i> \${escHtml(u.username)}
             </div>
             <div class="media-creator" style="padding-top:0;padding-bottom:14px; font-size:12px;">
-                <strong style="color:var(--text-muted)">R:</strong>&nbsp;${{u.rbx ? escHtml(u.rbx) : 'Not Linked'}}
+                <strong style="color:var(--text-muted)">R:</strong>&nbsp;\${u.rbx ? escHtml(u.rbx) : 'Not Linked'}
             </div>
-            ${{banTag}}
+            \${banTag}
         </div>`;
     }}
 
@@ -1485,8 +1467,8 @@ def users():
             }});
             const q = document.getElementById('user-search').value.trim();
             count.textContent = q
-                ? `${{list.length}} of ${{allUsers.length}} user${{allUsers.length !== 1 ? 's' : ''}} matching "${{q}}"`
-                : `${{list.length}} member${{list.length !== 1 ? 's' : ''}} enrolled`;
+                ? `\${list.length} of \${allUsers.length} user\${allUsers.length !== 1 ? 's' : ''} matching "\${q}"`
+                : `\${list.length} member\${list.length !== 1 ? 's' : ''} enrolled`;
         }}
     }}
 
@@ -1601,8 +1583,8 @@ def login():
             <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px; height:44px;">Sign In</button>
         </form>
         <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px;">
-            <a href="/apply" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Apply for Access</a>
-            <a href="/application_status" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor='var(--border-hover)';this.style.color='var(--text-primary)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">Check Entry Status</a>
+            <a href="/apply" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor=\'var(--border-hover)\';this.style.color=\'var(--text-primary)\'" onmouseout="this.style.borderColor=\'var(--border)\';this.style.color=\'var(--text-secondary)\'">Apply for Access</a>
+            <a href="/application_status" style="display:block;text-align:center;padding:11px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);text-decoration:none;font-size:13px;font-weight:500;transition:var(--transition);" onmouseover="this.style.borderColor=\'var(--border-hover)\';this.style.color=\'var(--text-primary)\'" onmouseout="this.style.borderColor=\'var(--border)\';this.style.color=\'var(--text-secondary)\'">Check Entry Status</a>
         </div>
     </div></div>'''
     return render(body)
@@ -1698,7 +1680,7 @@ def apply():
         
         app_id = f"APP_{int(time.time())}_{secrets.token_hex(4)}"
         execute_query(
-            "INSERT INTO applications (app_id, username, password_hash, about, interests, timestamp, status) VALUES (%s,%s,%s,%s,%s,%s,'pending');",
+            "INSERT INTO applications (app_id, username, password_hash, about, interests, timestamp, status) VALUES (%s,%s,%s,%s,%s,%s,\'pending\');",
             (app_id, username, hash_password(password), about, interests, time.time()),
             commit=True
         )
@@ -1819,9 +1801,6 @@ def create_edit(gid=None):
                     (next_id, title, u, thumb, code, next_pos)
                 )
             conn.commit()
-        except Exception as e:
-            conn.rollback()
-            raise e
         finally:
             cur.close()
             return_db(conn)
@@ -1860,7 +1839,7 @@ def play(gid):
         return "Game not found", 404
     execute_query("UPDATE games SET plays = plays + 1 WHERE id = %s;", (gid,), commit=True)
     safe_code = game.get("code", "").replace("'", "&#39;")
-    return f'''<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{{margin:0;padding:0;box-sizing:border-box;}}body{{background:#050508;}}.bar{{position:fixed;top:0;left:0;right:0;background:rgba(15,15,22,0.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(255,255,255,0.06);padding:0 24px;height:48px;display:flex;align-items:center;justify-content:space-between;z-index:100;font-family:sans-serif;}}.bar-title{{font-size:14px;font-weight:600;color:#f3f4f6;}}.bar-btn{{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:7px 16px;border-radius:8px;color:#f3f4f6;cursor:pointer;font-size:13px;text-decoration:none;transition:0.2s; font-weight:500;}}.bar-btn:hover{{background:rgba(255,255,255,0.1);border-color:rgba(255,255,255,0.15);}}</style></head><body><div class="bar"><span class="bar-title">{game.get("title","")}</span><a href="/games" class="bar-btn">← Exit View</a></div><iframe srcdoc='{safe_code}' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="width:100%;margin-top:48px;height:calc(100vh - 48px);border:none;"></iframe></body></html>'''
+    return f'''<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{{margin:0;padding:0;box-sizing:border-box;}}body{{background:#050508;}}.bar{{position:fixed;top:0;left:0;right:0;background:rgba(15,15,22,0.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(255,255,255,0.06);padding:0 24px;height:48px;display:flex;align-items:center;justify-content:space-between;z-index:100;font-family:sans-serif;}}.bar-title{{font-size:14px;font-weight:600;color:#f3f4f6;}}.bar-btn{{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:7px 16px;border-radius:8px;color:#f3f4f6;cursor:pointer;font-size:13px;text-decoration:none;transition:0.2s; font-weight:500;}}.bar-btn:hover{{background:rgba(255,255,255,1);color:#000;}}</style></head><body><div class="bar"><span class="bar-title">{game.get("title","")}</span><a href="/games" class="bar-btn">← Exit View</a></div><iframe srcdoc=\'{safe_code}\' sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-modals allow-fullscreen" style="width:100%;margin-top:48px;height:calc(100vh - 48px);border:none;"></iframe></body></html>'''
 
 @app.route('/chat')
 def chat():
@@ -1917,7 +1896,7 @@ def pastebin():
                 <div style="display:flex; gap:10px;">
                     <a href="/paste/{paste["id"]}" style="color:var(--text-secondary);text-decoration:none;font-size:13px;"><i class="fas fa-eye"></i></a>
                     <a href="/paste/{paste["id"]}/edit" style="color:var(--text-secondary);text-decoration:none;font-size:13px;"><i class="fas fa-pen"></i></a>
-                    <a href="/paste/{paste["id"]}/delete" style="color:var(--danger);text-decoration:none;font-size:13px;" onclick="return confirm('Delete entries?')"><i class="fas fa-trash"></i></a>
+                    <a href="/paste/{paste["id"]}/delete" style="color:var(--danger);text-decoration:none;font-size:13px;" onclick="return confirm(\'Delete entries?\')"><i class="fas fa-trash"></i></a>
                 </div>
              </td>
         </tr>'''
@@ -1941,11 +1920,11 @@ def pastebin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Your Content Entries</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Identifier</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-folder-open"></i><h3>No entries found</h3><p>Create a paste file to view items here.</p></div>'}
+        {"<div class=\'table-container\'><table><thead><tr><th>Title</th><th>Identifier</th><th>Created</th><th>Privacy</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + user_rows + "</tbody></table></div>" if user_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-folder-open"></i><h3>No entries found</h3><p>Create a paste file to view items here.</p></div>'}
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Recent Shared Entries</h3>
-        {"<div class='table-container'><table><thead><tr><th>Title</th><th>Author</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-globe"></i><h3>No shared public logs</h3></div>'}
+        {"<div class=\'table-container\'><table><thead><tr><th>Title</th><th>Author</th><th>Created</th><th>Views</th><th>Actions</th></tr></thead><tbody>" + recent_rows + "</tbody></table></div>" if recent_pastes else '<div class="empty-state" style="padding:32px;"><i class="fas fa-globe"></i><h3>No shared public logs</h3></div>'}
     </div>'''
     return layout_page("Pastebin", content)
 
@@ -1997,7 +1976,7 @@ def create_paste_route():
             <div class="form-group"><label>Text Document Content</label><textarea name="content" class="code-editor" placeholder="Paste your text content or raw notes here..." required></textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
                 <div class="form-group" style="margin:0;"><label>Privacy View Mode</label>
-                    <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
+                    <select name="privacy" onchange="document.getElementById(\'pwf\').style.display=this.value===\'private\'?\'block\':\'none\'">
                         <option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option>
                     </select>
                 </div>
@@ -2103,7 +2082,7 @@ def edit_paste(paste_id):
             <div class="form-group"><label>Document Text Body</label><textarea name="content" class="code-editor" required>{paste.get('content','')}</textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
                 <div class="form-group" style="margin:0;"><label>Privacy View Mode</label>
-                    <select name="privacy" onchange="document.getElementById('pwf').style.display=this.value==='private'?'block':'none'">
+                    <select name="privacy" onchange="document.getElementById(\'pwf\').style.display=this.value===\'private\'?\'block\':\'none\'">
                         <option value="public" {sel(paste["privacy"],"public")}>Public</option>
                         <option value="unlisted" {sel(paste["privacy"],"unlisted")}>Unlisted</option>
                         <option value="private" {sel(paste["privacy"],"private")}>Private</option>
@@ -2173,8 +2152,11 @@ def admin():
                 if username and amount > 0:
                     add_currency(username, amount)
             elif action == 'move_game_to_position':
-                move_game_to_position(int(request.form.get('gid')), int(request.form.get('new_pos')))
-                game_count_cache['last_update'] = 0
+                gid_val = request.form.get('gid')
+                pos_val = request.form.get('new_pos')
+                if gid_val is not None and pos_val is not None:
+                    move_game_to_position(int(gid_val), int(pos_val))
+                    game_count_cache['last_update'] = 0
             elif action == 'create_user':
                 username = request.form.get('new_username', '').strip()
                 if username and not get_user(username):
@@ -2221,10 +2203,11 @@ def admin():
                     expires = time.time() + dval * 86400
                 elif duration == 'weeks':
                     expires = time.time() + dval * 604800
-                cur.execute("INSERT INTO bans (username, reason, permanent, expires, issued_by, issued_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (username) DO UPDATE SET reason=EXCLUDED.reason,permanent=EXCLUDED.permanent,expires=EXCLUDED.expires,issued_by=EXCLUDED.issued_by,issued_at=EXCLUDED.issued_at;",
-                            (username, reason, permanent, expires, u, time.time()))
-                conn.commit()
-                invalidate_user_cache(username)
+                if username:
+                    cur.execute("INSERT INTO bans (username, reason, permanent, expires, issued_by, issued_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (username) DO UPDATE SET reason=EXCLUDED.reason,permanent=EXCLUDED.permanent,expires=EXCLUDED.expires,issued_by=EXCLUDED.issued_by,issued_at=EXCLUDED.issued_at;",
+                                (username, reason, permanent, expires, u, time.time()))
+                    conn.commit()
+                    invalidate_user_cache(username)
             elif action == 'unban':
                 username = request.form.get('unban_user')
                 if username:
@@ -2246,12 +2229,9 @@ def admin():
                 app_id = request.form.get('app_id')
                 cur.execute("UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                             (u, time.time(), app_id))
-                conn.commit()
+                    conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
-        except Exception as e:
-            conn.rollback()
-            raise e
         finally:
             cur.close()
             return_db(conn)
@@ -2309,7 +2289,7 @@ def admin():
                 <form method="post" style="display:inline;">
                     <input type="hidden" name="action" value="delete_promo">
                     <input type="hidden" name="delete_code" value="{pc['code']}">
-                    <button type="submit" class="btn btn-danger" style="padding:6px 12px; font-size:12px;" onclick="return confirm('Delete this code?')">Delete</button>
+                    <button type="submit" class="btn btn-danger" style="padding:6px 12px; font-size:12px;" onclick="return confirm(\'Delete this code?\')">Delete</button>
                 </form>
             </td>
         </tr>'''
@@ -2318,10 +2298,6 @@ def admin():
     try:
         cur.execute("SELECT * FROM applications ORDER BY timestamp ASC;")
         all_apps = [dict(r) for r in cur.fetchall()]
-        conn.commit()
-    except Exception as e:
-        conn.rollback()
-        raise e
     finally:
         cur.close()
         return_db(conn)
@@ -2334,7 +2310,7 @@ def admin():
         ts = datetime.fromtimestamp(a['timestamp']).strftime('%Y-%m-%d %H:%M')
         actions = f'''<div class="application-actions">
             <form method="post" style="display:inline;"><input type="hidden" name="action" value="accept_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-success" style="padding:6px 14px;font-size:13px;">Accept Entry</button></form>
-            <form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-danger" style="padding:6px 14px;font-size:13px;" onclick="return confirm('Deny entry form?')">Deny</button></form>
+            <form method="post" style="display:inline;"><input type="hidden" name="action" value="deny_application"><input type="hidden" name="app_id" value="{a["app_id"]}"><button type="submit" class="btn btn-danger" style="padding:6px 14px;font-size:13px;" onclick="return confirm(\'Deny entry form?\')">Deny</button></form>
         </div>''' if show_actions else ''
         return f'''<div class="application-card">
             <div class="application-header">
@@ -2432,7 +2408,7 @@ def admin():
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Active Promo Codes List</h3>
-        {"<div class='table-container'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i> Oscar<h3>No code entries</h3></div>'}
+        {"<div class=\'table-container\'><table><thead><tr><th>Code string</th><th>Value sum</th><th>Usage counts</th><th>Action</th></tr></thead><tbody>" + promo_rows + "</tbody></table></div>" if promo_codes else '<div class="empty-state" style="padding:24px;"><i class="fas fa-ticket"></i><h3>No code entries</h3></div>'}
     </div>
     <div class="card">
         <h3 style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Pending Account Requests ({len(pending_apps)})</h3>
@@ -2455,7 +2431,7 @@ def admin():
         </h3>
         <div class="table-container">
             <table id="gamesTable">
-                <thead><tr><th>Game Title</th><th>Creator user</th><th>Order position</th><th>Action adjustment</th><tr></thead>
+                <thead><tr><th>Game Title</th><th>Creator user</th><th>Order position</th><th>Action adjustment</th></tr></thead>
                 <tbody>{games_rows}</tbody>
             </table>
         </div>
