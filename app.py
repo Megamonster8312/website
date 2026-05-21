@@ -424,7 +424,6 @@ body::before {
     animation: slideDown 0.4s ease;
 }
 
-@pragma cubic-bezier
 @keyframes slideDown {
     from { transform: translateY(-100%); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
@@ -1140,13 +1139,8 @@ def get_cached_game_count():
         game_count_cache['last_update'] = now
     return game_count_cache['count']
 
-@app.route('/games')
-def games():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    DEFAULT_THUMB = DEFAULT_GAME_THUMB
-    DEFAULT_PFP   = DEFAULT_PROFILE_PIC
-    content = f'''
+# Split content payload creation from literal f-string context to resolve syntax token block collision safely
+GAMES_PAGE_BLOCK = '''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -1154,7 +1148,7 @@ def games():
                 <i class="fas fa-search"></i>
                 <input type="text" id="game-search" placeholder="Search games..." autocomplete="off">
             </div>
-            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game ({GAME_CREATION_COST} <i class="fas fa-coins"></i>)</a>
+            <a href="/create" class="btn btn-primary"><i class="fas fa-plus"></i> Create Game ({cost} <i class="fas fa-coins"></i>)</a>
         </div>
     </div>
     <div class="search-count" id="game-count"></div>
@@ -1171,8 +1165,8 @@ def games():
     </div>
 
     <script>
-    const DEFAULT_THUMB = '{DEFAULT_THUMB}';
-    const DEFAULT_PFP   = '{DEFAULT_PFP}';
+    const DEFAULT_THUMB = '{thumb}';
+    const DEFAULT_PFP   = '{pfp}';
     const LIMIT = 5;
     let offset = 0;
     let total  = 0;
@@ -1190,22 +1184,22 @@ def games():
     function buildCard(g) {{
         const editLinks = g.can_edit ? `
             <div style="padding:0 16px 14px; display:flex; gap:12px; border-top:1px solid var(--border); background:rgba(0,0,0,0.05); margin-top:4px; padding-top:10px;">
-                <a href="/edit/\${g.id}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
+                <a href="/edit/${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
                     <i class="fas fa-pen" style="font-size:11px; margin-right:4px;"></i> Edit
                 </a>
-                <a href="/delete_game/\${g.id}" class="manage-link" style="margin:0; color:var(--danger);"
+                <a href="/delete_game/${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
                    onclick="event.stopPropagation();return confirm('Delete this game?')"
                    style="color:var(--danger);">
                     <i class="fas fa-trash" style="font-size:11px; margin-right:4px;"></i> Delete
                 </a>
             </div>` : '';
         return `
-        <div class="game-card" onclick="location.href='/play/\${g.id}'">
-            <img src="\${escHtml(g.thumb)}" class="media-preview"
-                 onerror="this.src='\${DEFAULT_THUMB}'">
-            <div class="media-title">\${escHtml(g.title)}</div>
+        <div class="game-card" onclick="location.href='/play/${{g.id}}'">
+            <img src="${{escHtml(g.thumb)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_THUMB}}'">
+            <div class="media-title">${{escHtml(g.title)}}</div>
             <div class="media-creator">
-                <i class="fas fa-user"></i> \${escHtml(g.creator_display)}
+                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
             </div>
             \${editLinks}
         </div>`;
@@ -1218,7 +1212,7 @@ def games():
         if (btn) btn.innerHTML = '<span class="spinner"></span>';
 
         try {{
-            const url = `/api/games?offset=\${offset}&limit=\${LIMIT}&q=\${encodeURIComponent(query)}`;
+            const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
             const res = await fetch(url);
             const data = await res.json();
             total = data.total;
@@ -1233,7 +1227,7 @@ def games():
             if (data.games.length === 0 && !append) {{
                 empty.style.display = '';
                 wrap.style.display  = 'none';
-                count.textContent   = query ? `No results for "\${query}"` : '';
+                count.textContent   = query ? `No results for "${{query}}"` : '';
             }} else {{
                 empty.style.display = 'none';
                 data.games.forEach(g => {{
@@ -1245,8 +1239,8 @@ def games():
 
                 const showing = Math.min(offset, total);
                 count.textContent = query
-                    ? `\s\h\o\w\i\n\g \${showing} of \${total} result\${total !== 1 ? 's' : ''} for "\${query}"`
-                    : `Showing \${showing} of \${total} game\${total !== 1 ? 's' : ''}`;
+                    ? `Showing ${{showing}} of ${{total}} results for "${{query}}"`
+                    : `Showing ${{showing}} of ${{total}} games`;
 
                 wrap.style.display = offset < total ? 'flex' : 'none';
             }}
@@ -1280,6 +1274,16 @@ def games():
 
     fetchGames(false);
     </script>'''
+
+@app.route('/games')
+def games():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    content = GAMES_PAGE_BLOCK.format(
+        cost=GAME_CREATION_COST, 
+        thumb=DEFAULT_GAME_THUMB, 
+        pfp=DEFAULT_PROFILE_PIC
+    )
     return layout_page("Games", content)
 
 @app.route('/delete_game/<int:gid>')
@@ -1385,12 +1389,7 @@ def profile(name):
     </div>'''
     return layout_page("Users", content)
 
-@app.route('/users')
-def users():
-    if 'u' not in session:
-        return redirect(url_for('login'))
-    DEFAULT_PFP = DEFAULT_PROFILE_PIC
-    content = f'''
+USERS_PAGE_BLOCK = '''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-users"></i> Community</div>
         <div class="search-bar">
@@ -1407,7 +1406,7 @@ def users():
     </div>
 
     <script>
-    const DEFAULT_PFP = '{DEFAULT_PFP}';
+    const DEFAULT_PFP = '{pfp}';
     let allUsers = [];
 
     function escHtml(s) {{
@@ -1432,14 +1431,14 @@ def users():
                 background:var(--success);margin-right:6px;vertical-align:middle;box-shadow: 0 0 6px var(--success);"></span>`
             : '';
         return `
-        <div class="game-card" onclick="location.href='/profile/\${escHtml(u.username)}'">
-            <img src="\${escHtml(u.pfp)}" class="media-preview"
-                 onerror="this.src='\${DEFAULT_PFP}'">
+        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
+            <img src="${{escHtml(u.pfp)}}" class="media-preview"
+                 onerror="this.src='${{DEFAULT_PFP}}'">
             <div class="media-title">
-                \s\h\o\w\i\n\g \${onlineDot}\${escHtml(u.display_name)} \${adminBadge}
+                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
             </div>
             <div class="media-creator" style="padding-bottom:4px;">
-                <i class="fas fa-at"></i> \${escHtml(u.username)}
+                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
             </div>
             <div class="media-creator" style="padding-top:0;padding-bottom:14px; font-size:12px;">
                 <strong style="color:var(--text-muted)">R:</strong>&nbsp;\${u.rbx ? escHtml(u.rbx) : 'Not Linked'}
@@ -1467,8 +1466,8 @@ def users():
             }});
             const q = document.getElementById('user-search').value.trim();
             count.textContent = q
-                ? `\${list.length} of \${allUsers.length} user\${allUsers.length !== 1 ? 's' : ''} matching "\${q}"`
-                : `\${list.length} member\${list.length !== 1 ? 's' : ''} enrolled`;
+                ? `${{list.length}} of ${{allUsers.length}} users matching "${{q}}"`
+                : `${{list.length}} members enrolled`;
         }}
     }}
 
@@ -1501,6 +1500,12 @@ def users():
         }})
         .catch(e => console.error('Failed to load users:', e));
     </script>'''
+
+@app.route('/users')
+def users():
+    if 'u' not in session:
+        return redirect(url_for('login'))
+    content = USERS_PAGE_BLOCK.format(pfp=DEFAULT_PROFILE_PIC)
     return layout_page("Users", content)
 
 @app.route('/link_roblox', methods=['GET', 'POST'])
@@ -2229,7 +2234,7 @@ def admin():
                 app_id = request.form.get('app_id')
                 cur.execute("UPDATE applications SET status='denied', processed_by=%s, processed_at=%s WHERE app_id=%s;",
                             (u, time.time(), app_id))
-                    conn.commit()
+                conn.commit()
             elif 'ann' in request.form:
                 set_setting("ann", request.form.get('ann', ''))
         finally:
