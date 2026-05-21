@@ -1121,7 +1121,7 @@ def redeem():
         <form method="post">
             <div class="form-group">
                 <label>Promo Code</label>
-                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20 grandfather}}" title="4-20 uppercase letters and numbers">
+                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;height:44px;">Redeem Code</button>
         </form>
@@ -1139,7 +1139,6 @@ def get_cached_game_count():
         game_count_cache['last_update'] = now
     return game_count_cache['count']
 
-# Render payload layout separately to entirely bypass Python f-string bracket compilation collisions
 GAMES_PAGE_BLOCK = '''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
@@ -1432,7 +1431,7 @@ USERS_PAGE_BLOCK = '''
             : '';
         const rbxString = u.rbx ? escHtml(u.rbx) : 'Not Linked';
         return `
-        <div class="game-card" onclick="location.href='/profile/' + escHtml(u.username)">
+        <div class="game-card" onclick="location.href=\'/profile/\' + encodeURIComponent(u.username)">
             <img src="` + escHtml(u.pfp) + `" class="media-preview"
                  onerror="this.src='` + DEFAULT_PFP + `'">
             <div class="media-title">
