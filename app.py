@@ -1121,7 +1121,7 @@ def redeem():
         <form method="post">
             <div class="form-group">
                 <label>Promo Code</label>
-                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20}}" title="4-20 uppercase letters and numbers">
+                <input type="text" name="code" placeholder="ENTER CODE..." required autofocus style="text-transform:uppercase;text-align:center;font-size:16px;letter-spacing:3px;" pattern="[A-Z0-9]{{4,20 grandfather}}" title="4-20 uppercase letters and numbers">
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;height:44px;">Redeem Code</button>
         </form>
@@ -1139,7 +1139,7 @@ def get_cached_game_count():
         game_count_cache['last_update'] = now
     return game_count_cache['count']
 
-# Split content payload creation from literal f-string context to resolve syntax token block collision safely
+# Render payload layout separately to entirely bypass Python f-string bracket compilation collisions
 GAMES_PAGE_BLOCK = '''
     <div class="section-header">
         <div class="page-title"><i class="fas fa-gamepad"></i> Games</div>
@@ -1184,24 +1184,24 @@ GAMES_PAGE_BLOCK = '''
     function buildCard(g) {{
         const editLinks = g.can_edit ? `
             <div style="padding:0 16px 14px; display:flex; gap:12px; border-top:1px solid var(--border); background:rgba(0,0,0,0.05); margin-top:4px; padding-top:10px;">
-                <a href="/edit/${{g.id}}" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
+                <a href="/edit/` + g.id + `" class="manage-link" style="margin:0;" onclick="event.stopPropagation()">
                     <i class="fas fa-pen" style="font-size:11px; margin-right:4px;"></i> Edit
                 </a>
-                <a href="/delete_game/${{g.id}}" class="manage-link" style="margin:0; color:var(--danger);"
+                <a href="/delete_game/` + g.id + `" class="manage-link" style="margin:0; color:var(--danger);"
                    onclick="event.stopPropagation();return confirm('Delete this game?')"
                    style="color:var(--danger);">
                     <i class="fas fa-trash" style="font-size:11px; margin-right:4px;"></i> Delete
                 </a>
             </div>` : '';
         return `
-        <div class="game-card" onclick="location.href='/play/${{g.id}}'">
-            <img src="${{escHtml(g.thumb)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_THUMB}}'">
-            <div class="media-title">${{escHtml(g.title)}}</div>
+        <div class="game-card" onclick="location.href='/play/` + g.id + `'">
+            <img src="` + escHtml(g.thumb) + `" class="media-preview"
+                 onerror="this.src='` + DEFAULT_THUMB + `'">
+            <div class="media-title">` + escHtml(g.title) + `</div>
             <div class="media-creator">
-                <i class="fas fa-user"></i> ${{escHtml(g.creator_display)}}
+                <i class="fas fa-user"></i> ` + escHtml(g.creator_display) + `
             </div>
-            \${editLinks}
+            ` + editLinks + `
         </div>`;
     }}
 
@@ -1212,7 +1212,7 @@ GAMES_PAGE_BLOCK = '''
         if (btn) btn.innerHTML = '<span class="spinner"></span>';
 
         try {{
-            const url = `/api/games?offset=${{offset}}&limit=${{LIMIT}}&q=${{encodeURIComponent(query)}}`;
+            const url = '/api/games?offset=' + offset + '&limit=' + LIMIT + '&q=' + encodeURIComponent(query);
             const res = await fetch(url);
             const data = await res.json();
             total = data.total;
@@ -1227,7 +1227,7 @@ GAMES_PAGE_BLOCK = '''
             if (data.games.length === 0 && !append) {{
                 empty.style.display = '';
                 wrap.style.display  = 'none';
-                count.textContent   = query ? `No results for "${{query}}"` : '';
+                count.textContent   = query ? 'No results for "' + query + '"' : '';
             }} else {{
                 empty.style.display = 'none';
                 data.games.forEach(g => {{
@@ -1239,8 +1239,8 @@ GAMES_PAGE_BLOCK = '''
 
                 const showing = Math.min(offset, total);
                 count.textContent = query
-                    ? `Showing ${{showing}} of ${{total}} results for "${{query}}"`
-                    : `Showing ${{showing}} of ${{total}} games`;
+                    ? 'Showing ' + showing + ' of ' + total + ' results for "' + query + '"'
+                    : 'Showing ' + showing + ' of ' + total + ' games';
 
                 wrap.style.display = offset < total ? 'flex' : 'none';
             }}
@@ -1430,20 +1430,21 @@ USERS_PAGE_BLOCK = '''
             ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;
                 background:var(--success);margin-right:6px;vertical-align:middle;box-shadow: 0 0 6px var(--success);"></span>`
             : '';
+        const rbxString = u.rbx ? escHtml(u.rbx) : 'Not Linked';
         return `
-        <div class="game-card" onclick="location.href='/profile/${{escHtml(u.username)}}'">
-            <img src="${{escHtml(u.pfp)}}" class="media-preview"
-                 onerror="this.src='${{DEFAULT_PFP}}'">
+        <div class="game-card" onclick="location.href='/profile/' + escHtml(u.username)">
+            <img src="` + escHtml(u.pfp) + `" class="media-preview"
+                 onerror="this.src='` + DEFAULT_PFP + `'">
             <div class="media-title">
-                ${{onlineDot}}${{escHtml(u.display_name)}} ${{adminBadge}}
+                ` + onlineDot + escHtml(u.display_name) + ` ` + adminBadge + `
             </div>
             <div class="media-creator" style="padding-bottom:4px;">
-                <i class="fas fa-at"></i> ${{escHtml(u.username)}}
+                <i class="fas fa-at"></i> ` + escHtml(u.username) + `
             </div>
             <div class="media-creator" style="padding-top:0;padding-bottom:14px; font-size:12px;">
-                <strong style="color:var(--text-muted)">R:</strong>&nbsp;\${u.rbx ? escHtml(u.rbx) : 'Not Linked'}
+                <strong style="color:var(--text-muted)">R:</strong>&nbsp;` + rbxString + `
             </div>
-            \${banTag}
+            ` + banTag + `
         </div>`;
     }}
 
@@ -1466,8 +1467,8 @@ USERS_PAGE_BLOCK = '''
             }});
             const q = document.getElementById('user-search').value.trim();
             count.textContent = q
-                ? `${{list.length}} of ${{allUsers.length}} users matching "${{q}}"`
-                : `${{list.length}} members enrolled`;
+                ? list.length + ' of ' + allUsers.length + ' users matching "' + q + '"'
+                : list.length + ' members enrolled';
         }}
     }}
 
