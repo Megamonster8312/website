@@ -170,8 +170,33 @@ CHAT_TEMPLATE = """<!DOCTYPE html>
     <script>
         const videoId = "{{ video_id }}";
         const chatFeed = document.getElementById('custom-chat-feed');
+        
         let processedMessages = new Set();
+        let messageQueue = []; // Holds messages parsed from the proxy endpoint
 
+        // High-frequency per-frame render loop execution 
+        function renderLoop() {
+            if (messageQueue.length > 0) {
+                // Pull out the oldest message in the queue buffer
+                const msg = messageQueue.shift();
+                
+                const msgRow = document.createElement('div');
+                msgRow.className = "chat-msg flex items-start space-x-3 text-sm w-full max-w-full drop-shadow-md";
+                msgRow.innerHTML = `
+                    <img src="${msg.avatar}" alt="" class="w-7 h-7 rounded-full border border-zinc-900/60 bg-zinc-900 mt-0.5 shrink-0 shadow-sm">
+                    <div class="flex-1 bg-zinc-950/60 backdrop-blur-sm rounded-2xl px-3.5 py-2 border border-zinc-900/40">
+                        <p class="font-bold text-slate-400 text-xs mb-0.5">${escapeHTML(msg.author)}</p>
+                        <p class="text-zinc-100 leading-relaxed text-[13px] break-all font-medium">${escapeHTML(msg.message)}</p>
+                    </div>
+                `;
+                chatFeed.appendChild(msgRow);
+                chatFeed.scrollTop = chatFeed.scrollHeight;
+            }
+            // Request the next frame callback from the browser engine (approx 60-144hz)
+            requestAnimationFrame(renderLoop);
+        }
+
+        // Asynchronous background server synchronization loop
         async function fetchCustomChat() {
             if (!videoId || !chatFeed) return;
             try {
@@ -179,29 +204,14 @@ CHAT_TEMPLATE = """<!DOCTYPE html>
                 const data = await response.json();
                 
                 if (data.success && data.messages.length > 0) {
-                    let addedNew = false;
                     data.messages.forEach(msg => {
                         const msgKey = `${msg.author}:${msg.message}`;
                         if (!processedMessages.has(msgKey)) {
                             processedMessages.add(msgKey);
-                            addedNew = true;
-
-                            const msgRow = document.createElement('div');
-                            msgRow.className = "chat-msg flex items-start space-x-3 text-sm w-full max-w-full drop-shadow-md";
-                            msgRow.innerHTML = `
-                                <img src="${msg.avatar}" alt="" class="w-7 h-7 rounded-full border border-zinc-900/60 bg-zinc-900 mt-0.5 shrink-0 shadow-sm">
-                                <div class="flex-1 bg-zinc-950/60 backdrop-blur-sm rounded-2xl px-3.5 py-2 border border-zinc-900/40">
-                                    <p class="font-bold text-slate-400 text-xs mb-0.5">${escapeHTML(msg.author)}</p>
-                                    <p class="text-zinc-100 leading-relaxed text-[13px] break-all font-medium">${escapeHTML(msg.message)}</p>
-                                </div>
-                            `;
-                            chatFeed.appendChild(msgRow);
+                            // Queue up new messages to be smoothly animated by the frame loop
+                            messageQueue.push(msg);
                         }
                     });
-
-                    if (addedNew) {
-                        chatFeed.scrollTop = chatFeed.scrollHeight;
-                    }
                 }
             } catch (err) {
                 console.error("Sync interface drop:", err);
@@ -213,6 +223,10 @@ CHAT_TEMPLATE = """<!DOCTYPE html>
         }
 
         if (videoId) {
+            // Kick off frame render loop immediately
+            requestAnimationFrame(renderLoop);
+            
+            // Synchronize message updates against background proxy
             fetchCustomChat();
             setInterval(fetchCustomChat, 3500);
         }
