@@ -3,10 +3,9 @@ import uuid
 import hashlib
 import datetime
 from functools import wraps
-import sqlite3
 from flask import (
     Flask, render_template_string, request, redirect,
-    url_for, session, flash, make_response
+    url_for, session, flash
 )
 from werkzeug.utils import secure_filename
 from supabase import create_client, Client
@@ -23,52 +22,10 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
 if not SUPABASE_URL or not SUPABASE_KEY:
+    # Fallbacks for local testing context before environment variables are injected
     supabase = None
 else:
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-
-# ─── SQLite Fallback Database Layer ─────────────────────────────────
-DB_PATH = "local_db.sqlite"
-
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            avatar_filename TEXT,
-            bio TEXT,
-            last_active TEXT,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS games (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            html_content TEXT NOT NULL,
-            creator_id INTEGER NOT NULL,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (creator_id) REFERENCES users (id) ON DELETE CASCADE
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def dict_factory(cursor, row):
-    d = {}
-    for idx, col in enumerate(cursor.description):
-        d[col[0]] = row[idx]
-    return d
-
-def get_db_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = dict_factory
-    return conn
 
 # ─── Helpers & Database Layer ───────────────────────────────────
 def hash_password(password):
@@ -88,46 +45,26 @@ def login_required(f):
     return decorated
 
 def get_current_user():
-    if "user_id" not in session:
-        return None
-    if supabase:
+    if "user_id" in session and supabase:
         res = supabase.table("users").select("*").eq("id", session["user_id"]).execute()
         return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (session["user_id"],)).fetchone()
-        conn.close()
-        return user
+    return None
 
 def get_user_by_id(user_id):
     if supabase:
         res = supabase.table("users").select("*").eq("id", user_id).execute()
         return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        conn.close()
-        return user
+    return None
 
 def update_user_field(user_id, field, value):
     if supabase:
         supabase.table("users").update({field: value}).eq("id", user_id).execute()
         return True
-    else:
-        conn = get_db_conn()
-        conn.execute(f"UPDATE users SET {field} = ? WHERE id = ?", (value, user_id))
-        conn.commit()
-        conn.close()
-        return True
+    return False
 
 def delete_user_by_id(user_id):
     if supabase:
         supabase.table("users").delete().eq("id", user_id).execute()
-    else:
-        conn = get_db_conn()
-        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        conn.commit()
-        conn.close()
 
 def create_user(username, password_hash, avatar_filename=None, bio=""):
     if supabase:
@@ -139,57 +76,31 @@ def create_user(username, password_hash, avatar_filename=None, bio=""):
         }
         res = supabase.table("users").insert(user_data).execute()
         return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                "INSERT INTO users (username, password_hash, avatar_filename, bio, last_active) VALUES (?, ?, ?, ?, ?)",
-                (username, password_hash, avatar_filename, bio, datetime.datetime.utcnow().isoformat())
-            )
-            user_id = cursor.lastrowid
-            conn.commit()
-            user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-            return user
-        except Exception:
-            return None
-        finally:
-            conn.close()
+    return None
 
 def get_all_users():
     if supabase:
         res = supabase.table("users").select("*").order("id").execute()
         return res.data if res.data else []
-    else:
-        conn = get_db_conn()
-        users = conn.execute("SELECT * FROM users ORDER BY id").fetchall()
-        conn.close()
-        return users
+    return []
 
 def get_user_by_username(username):
     if supabase:
         res = supabase.table("users").select("*").eq("username", username).execute()
         return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        user = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-        conn.close()
-        return user
+    return None
 
 def get_total_users():
     if supabase:
         res = supabase.table("users").select("id", count="exact").execute()
         return res.count if res.count is not None else 0
-    else:
-        conn = get_db_conn()
-        count = conn.execute("SELECT COUNT(*) as count FROM users").fetchone()["count"]
-        conn.close()
-        return count
+    return 0
 
 def is_online(last_active_str):
     if not last_active_str:
         return False
     try:
+        # Standardize strings across backend engines
         clean_str = last_active_str.replace("Z", "").split("+")[0]
         last_active = datetime.datetime.fromisoformat(clean_str)
         return (datetime.datetime.utcnow() - last_active).total_seconds() < 300
@@ -197,93 +108,38 @@ def is_online(last_active_str):
         return False
 
 def get_avatar_url(filename):
-    if filename:
-        if supabase:
-            return supabase.storage.from_("avatars").get_public_url(filename)
-        else:
-            return f"/static/avatars/{filename}"
+    if filename and supabase:
+        return supabase.storage.from_("avatars").get_public_url(filename)
     return None
 
-# ─── Games Database Helpers ─────────────────────────────────────
-def create_game(title, html_content, creator_id):
+# ─── Games Data Layer Handling ────────────────────────────────
+def create_game(title, html_code, creator_id, creator_username):
     if supabase:
         game_data = {
             "title": title,
-            "html_content": html_content,
-            "creator_id": creator_id
+            "html_code": html_code,
+            "creator_id": creator_id,
+            "creator_username": creator_username
         }
         res = supabase.table("games").insert(game_data).execute()
         return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                "INSERT INTO games (title, html_content, creator_id) VALUES (?, ?, ?)",
-                (title, html_content, creator_id)
-            )
-            game_id = cursor.lastrowid
-            conn.commit()
-            game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
-            return game
-        except Exception:
-            return None
-        finally:
-            conn.close()
+    return None
 
 def get_all_games():
     if supabase:
-        try:
-            res = supabase.table("games").select("*, users(username)").order("id").execute()
-            games = []
-            for g in (res.data if res.data else []):
-                g["creator_username"] = g.get("users", {}).get("username", "Unknown")
-                games.append(g)
-            return games
-        except Exception:
-            res = supabase.table("games").select("*").order("id").execute()
-            return res.data if res.data else []
-    else:
-        conn = get_db_conn()
-        games = conn.execute("""
-            SELECT games.*, users.username as creator_username 
-            FROM games 
-            LEFT JOIN users ON games.creator_id = users.id 
-            ORDER BY games.id DESC
-        """).fetchall()
-        conn.close()
-        return games
+        res = supabase.table("games").select("*").order("created_at", descending=True).execute()
+        return res.data if res.data else []
+    return []
 
 def get_game_by_id(game_id):
     if supabase:
-        try:
-            res = supabase.table("games").select("*, users(username)").eq("id", game_id).execute()
-            if res.data:
-                g = res.data[0]
-                g["creator_username"] = g.get("users", {}).get("username", "Unknown")
-                return g
-        except Exception:
-            res = supabase.table("games").select("*").eq("id", game_id).execute()
-            return res.data[0] if res.data else None
-    else:
-        conn = get_db_conn()
-        game = conn.execute("""
-            SELECT games.*, users.username as creator_username 
-            FROM games 
-            LEFT JOIN users ON games.creator_id = users.id 
-            WHERE games.id = ?
-        """, (game_id,)).fetchone()
-        conn.close()
-        return game
+        res = supabase.table("games").select("*").eq("id", game_id).execute()
+        return res.data[0] if res.data else None
+    return None
 
 def delete_game_by_id(game_id):
     if supabase:
         supabase.table("games").delete().eq("id", game_id).execute()
-    else:
-        conn = get_db_conn()
-        conn.execute("DELETE FROM games WHERE id = ?", (game_id,))
-        conn.commit()
-        conn.close()
 
 @app.before_request
 def update_last_active():
@@ -323,9 +179,7 @@ ICONS = {
     "text": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>',
     "circle-dot": '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="12"/></svg>',
     "menu": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
-    "gamepad": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="3"/></svg>',
-    "code": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
-    "play": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>'
+    "terminal": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
 }
 
 @app.context_processor
@@ -598,6 +452,19 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .bg-glow.one { top: -100px; left: -100px; background: var(--accent); }
 .bg-glow.two { bottom: -100px; right: -100px; background: #a78bfa; }
 
+/* ─── Games Specific Layout Styles ───────────────────────── */
+.games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; width: 100%; }
+.game-card {
+    background: var(--surface); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; display: flex; flex-direction: column; gap: 14px; transition: var(--transition); position: relative; width: 100%; min-width: 0;
+}
+.game-card:hover { transform: translateY(-4px); border-color: var(--border-hover); background: var(--surface-hover); box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
+.game-title { font-size: 17px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-meta { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; }
+.code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
+.code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+.game-frame-container { width: 100%; height: 560px; background: #ffffff; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4); }
+.game-frame { width: 100%; height: 100%; border: none; }
+
 /* ─── Responsive & Height Correction ──────── */
 @media (max-width: 768px) {
     .header-brand { display: none; }
@@ -617,6 +484,8 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
     .users-grid { grid-template-columns: 1fr; }
     .profile-body { padding: 24px 20px; }
     .panel { padding: 20px 16px; }
+    .games-grid { grid-template-columns: 1fr; }
+    .game-frame-container { height: 420px; }
 }
 """
 
@@ -692,7 +561,7 @@ SIDEBAR_TPL = """
         """ + ICONS["users"] + """ Users
     </a>
     <a href="{{ url_for('games_page') }}" class="sidebar-item {{ 'active' if active_page == 'games' }}">
-        """ + ICONS["gamepad"] + """ Games
+        """ + ICONS["terminal"] + """ Games
     </a>
     <a href="{{ url_for('settings') }}" class="sidebar-item {{ 'active' if active_page == 'settings' }}">
         """ + ICONS["settings"] + """ Settings
@@ -1131,35 +1000,45 @@ USERS_TEMPLATE = (
 """ + LAYOUT_END
 )
 
+# ─── New Games Templates ──────────────────────────────────────────
 GAMES_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
-    <div class="page-header" style="margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
-        <div>
-            <h1 style="font-size:24px; font-weight:800;">""" + ICONS["gamepad"] + """ HTML Games</h1>
-            <p style="color:var(--text-secondary); font-size:14px;">{{ games|length }} game{{ 's' if games|length != 1 }} shared by the community</p>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; width:100%;">
+        <div class="page-header">
+            <h1 style="font-size:24px; font-weight:800;">""" + ICONS["terminal"] + """ HTML Arcade</h1>
+            <p style="color:var(--text-secondary); font-size:14px;">Play or deploy client-side HTML games built by the community</p>
         </div>
-        <a href="{{ url_for('create_game_page') }}" class="btn btn-primary">""" + ICONS["sparkle"] + """ Create New Game</a>
+        <a href="{{ url_for('create_game_page') }}" class="btn btn-primary" style="height: 38px;">+ Deploy Game</a>
     </div>
+    
     {% if games %}
-    <div class="users-grid">
+    <div class="games-grid">
         {% for g in games %}
-        <div class="user-card" onclick="window.location.href='{{ url_for('play_game_page', game_id=g.id) }}'">
-            <div class="card-icon" style="width: 52px; height: 52px; border-radius: var(--radius); margin-bottom: 8px;">""" + ICONS["gamepad"] + """</div>
-            <div class="user-details">
-                <div class="user-name" style="font-size: 16px; font-weight: 750;">{{ g.title }}</div>
-                <div class="user-id" style="font-size: 11px;">By @{{ g.creator_username }}</div>
+        <div class="game-card">
+            <div style="min-width: 0; flex: 1;">
+                <h3 class="game-title">{{ g.title }}</h3>
+                <div class="game-meta" style="margin-top: 4px;">
+                    <span>by @{{ g.creator_username }}</span>
+                </div>
             </div>
-            <div class="card-arrow">""" + ICONS["chevron-right"] + """</div>
+            <div style="display:flex; gap:8px; margin-top: auto; width:100%;">
+                <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
+                {% if g.creator_id == user.id %}
+                    <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
+                        <button type="submit" class="btn btn-danger" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["trash"] + """</button>
+                    </form>
+                {% endif %}
+            </div>
         </div>
         {% endfor %}
     </div>
     {% else %}
-    <div style="text-align:center; padding:60px 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); width: 100%;">
-        <div style="width:56px;height:56px;border-radius:16px;background:rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;color:var(--text-muted);">""" + ICONS["gamepad"] + """</div>
-        <h3 style="font-size:18px;font-weight:700;color:var(--text-secondary);">No games yet</h3>
-        <p style="font-size:13px;color:var(--text-muted); margin-bottom: 20px;">Be the first to create an HTML game!</p>
-        <a href="{{ url_for('create_game_page') }}" class="btn btn-primary">""" + ICONS["sparkle"] + """ Create Game</a>
+    <div style="text-align:center; padding:60px 0; background: var(--surface); border-radius: var(--radius-lg); border: 1px solid var(--border);">
+        <div style="width:56px;height:56px;border-radius:16px;background:rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;color:var(--text-muted);">""" + ICONS["terminal"] + """</div>
+        <h3 style="font-size:18px;font-weight:700;color:var(--text-secondary);">Arcade is empty</h3>
+        <p style="font-size:13px;color:var(--text-muted); margin-bottom: 16px;">Be the first one to create a game framework!</p>
+        <a href="{{ url_for('create_game_page') }}" class="btn btn-primary" style="height: 36px; padding: 0 16px;">Create Game Framework</a>
     </div>
     {% endif %}
 </div>
@@ -1169,23 +1048,24 @@ GAMES_TEMPLATE = (
 CREATE_GAME_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
-    <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Back to Games</a>
+    <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Back to Arcade</a>
     <div class="page-header" style="margin-bottom: 24px;">
-        <h1 style="font-size:24px; font-weight:800;">""" + ICONS["code"] + """ Create HTML Game</h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Build and publish a game written entirely in HTML, CSS, and JS</p>
+        <h1 style="font-size:24px; font-weight:800;">Create New Game</h1>
+        <p style="color:var(--text-secondary); font-size:14px;">Paste or type your standalone HTML document code layer below</p>
     </div>
+    
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
         <form method="POST">
             <div class="form-group">
-                <label>""" + ICONS["text"] + """ Game Title</label>
-                <input class="form-input" type="text" name="title" placeholder="e.g. Space Clicker" required>
+                <label>Game Title</label>
+                <input class="form-input" type="text" name="title" placeholder="Give your custom game a name" required>
             </div>
             <div class="form-group">
-                <label>""" + ICONS["code"] + """ HTML/CSS/JS Code</label>
-                <textarea class="form-textarea" name="html_content" placeholder="&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;  &lt;style&gt;body { background: #000; color: #fff; text-align: center; font-family: sans-serif; }&lt;/style&gt;&#10;&lt;/head&gt;&#10;&lt;body&gt;&#10;  &lt;h1&gt;My Awesome Game&lt;/h1&gt;&#10;  &lt;button onclick='alert(&quot;Clicked!&quot;)'&gt;Play&lt;/button&gt;&#10;&lt;/body&gt;&#10;&lt;/html&gt;" required style="min-height: 250px; font-family: monospace; font-size: 13px;"></textarea>
-                <div class="form-hint">Tip: Make sure to include all styling and scripts inline in the HTML document.</div>
+                <label>HTML / JS Source Document</label>
+                <textarea class="code-textarea" name="html_code" placeholder="<!DOCTYPE html>&#10;<html>&#10;<head>&#10;  <style> body { background: #000; color: #fff; text-align: center; } </style>&#10;</head>&#10;<body>&#10;  <h1>My Canvas Game</h1>&#10;</body>&#10;</html>" required></textarea>
+                <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
-            <button type="submit" class="btn btn-primary btn-full" style="margin-top: 12px;">Publish Game</button>
+            <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">Deploy New Instance</button>
         </form>
     </div>
 </div>
@@ -1195,22 +1075,15 @@ CREATE_GAME_TEMPLATE = (
 PLAY_GAME_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 16px;">
-        <a href="{{ url_for('games_page') }}" class="back-link" style="margin-bottom: 0;">""" + ICONS["arrow-left"] + """ Back to Games</a>
-        {% if game.creator_id == user.id %}
-        <form method="POST" action="{{ url_for('delete_game', game_id=game.id) }}" onsubmit="return confirm('Are you sure you want to delete this game?');">
-            <button type="submit" class="btn btn-danger" style="height: 34px; padding: 0 14px; font-size: 12.5px;">""" + ICONS["trash"] + """ Delete Game</button>
-        </form>
-        {% endif %}
+    <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Exit Arcade Engine</a>
+    <div class="page-header" style="margin-bottom: 20px;">
+        <h1 style="font-size:24px; font-weight:800;">Running: {{ game.title }}</h1>
+        <p style="color:var(--text-secondary); font-size:13px;">Created by @{{ game.creator_username }}</p>
     </div>
-    <div class="page-header" style="margin-bottom: 24px;">
-        <h1 style="font-size:24px; font-weight:800; display: flex; align-items: center; gap: 10px;">
-            """ + ICONS["play"] + """ {{ game.title }}
-        </h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Created by @{{ game.creator_username }} — Played in a secure sandbox</p>
-    </div>
-    <div class="panel" style="padding: 10px; background: #000; border-color: var(--border-hover); box-shadow: 0 0 20px var(--accent-glow); overflow: hidden; display: flex; justify-content: center; align-items: center;">
-        <iframe src="{{ url_for('game_content', game_id=game.id) }}" sandbox="allow-scripts allow-popups" style="width: 100%; height: 500px; border: none; background: #fff; border-radius: var(--radius);"></iframe>
+    
+    <div class="game-frame-container">
+        <!-- Secure sandboxing limits network token exposure and frame mutation -->
+        <iframe class="game-frame" id="arcadeFrame" sandbox="allow-scripts" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
 """ + LAYOUT_END
@@ -1263,10 +1136,6 @@ def signup():
                     file=avatar.read(),
                     file_options={"content-type": "image/png"}
                 )
-            else:
-                static_avatars_dir = os.path.join(app.root_path, "static", "avatars")
-                os.makedirs(static_avatars_dir, exist_ok=True)
-                avatar.save(os.path.join(static_avatars_dir, avatar_filename))
 
         new_user = create_user(username, hash_password(password), avatar_filename, "")
         if new_user:
@@ -1324,6 +1193,62 @@ def view_user(user_id):
         return redirect(url_for("users_page"))
     return render_template_string(USER_PROFILE_TEMPLATE, title=viewed_user["username"], user=user, viewed_user=viewed_user, active_page="users")
 
+# ─── Games Active Routes ──────────────────────────────────────────
+@app.route("/games")
+@login_required
+def games_page():
+    user = get_current_user()
+    games = get_all_games()
+    return render_template_string(GAMES_TEMPLATE, title="Arcade", user=user, games=games, active_page="games")
+
+@app.route("/games/new", methods=["GET", "POST"])
+@login_required
+def create_game_page():
+    user = get_current_user()
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        html_code = request.form.get("html_code", "").strip()
+        
+        if not title or not html_code:
+            flash("Title and HTML source code can't be empty.", "error")
+            return redirect(url_for("create_game_page"))
+            
+        new_game = create_game(title, html_code, user["id"], user["username"])
+        if new_game:
+            flash("Game deployed successfully!", "success")
+            return redirect(url_for("games_page"))
+        else:
+            flash("Failed to deploy game schema.", "error")
+            
+    return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, active_page="games")
+
+@app.route("/games/play/<int:game_id>")
+@login_required
+def play_game(game_id):
+    user = get_current_user()
+    game = get_game_by_id(game_id)
+    if not game:
+        flash("Game configuration not found.", "error")
+        return redirect(url_for("games_page"))
+    return render_template_string(PLAY_GAME_TEMPLATE, title=game["title"], user=user, game=game, active_page="games")
+
+@app.route("/games/delete/<int:game_id>", methods=["POST"])
+@login_required
+def delete_game(game_id):
+    user = get_current_user()
+    game = get_game_by_id(game_id)
+    if not game:
+        flash("Game not found.", "error")
+        return redirect(url_for("games_page"))
+        
+    if game["creator_id"] != user["id"]:
+        flash("Unauthorized deletion request.", "error")
+        return redirect(url_for("games_page"))
+        
+    delete_game_by_id(game_id)
+    flash("Game removed from arcade database.", "info")
+    return redirect(url_for("games_page"))
+
 @app.route("/settings")
 @login_required
 def settings():
@@ -1343,17 +1268,11 @@ def update_avatar():
         return redirect(url_for("settings"))
 
     user = get_current_user()
-    if user["avatar_filename"]:
-        if supabase:
-            try:
-                supabase.storage.from_("avatars").remove([user["avatar_filename"]])
-            except Exception:
-                pass
-        else:
-            try:
-                os.remove(os.path.join(app.root_path, "static", "avatars", user["avatar_filename"]))
-            except Exception:
-                pass
+    if user["avatar_filename"] and supabase:
+        try:
+            supabase.storage.from("avatars").remove([user["avatar_filename"]])
+        except Exception:
+            pass
 
     ext = avatar.filename.rsplit(".", 1)[1].lower()
     new_fn = f"{uuid.uuid4().hex}.{ext}"
@@ -1364,10 +1283,6 @@ def update_avatar():
             file=avatar.read(),
             file_options={"content-type": "image/png"}
         )
-    else:
-        static_avatars_dir = os.path.join(app.root_path, "static", "avatars")
-        os.makedirs(static_avatars_dir, exist_ok=True)
-        avatar.save(os.path.join(static_avatars_dir, new_fn))
 
     update_user_field(session["user_id"], "avatar_filename", new_fn)
     flash("Profile picture updated!", "success")
@@ -1433,17 +1348,11 @@ def change_password():
 @login_required
 def delete_account():
     user = get_current_user()
-    if user["avatar_filename"]:
-        if supabase:
-            try:
-                supabase.storage.from_("avatars").remove([user["avatar_filename"]])
-            except Exception:
-                pass
-        else:
-            try:
-                os.remove(os.path.join(app.root_path, "static", "avatars", user["avatar_filename"]))
-            except Exception:
-                pass
+    if user["avatar_filename"] and supabase:
+        try:
+            supabase.storage.from_("avatars").remove([user["avatar_filename"]])
+        except Exception:
+            pass
 
     delete_user_by_id(user["id"])
     session.clear()
@@ -1456,70 +1365,3 @@ def users_page():
     user = get_current_user()
     users = get_all_users()
     return render_template_string(USERS_TEMPLATE, title="Users", user=user, active_page="users", users=users)
-
-# ─── Games Routes ───────────────────────────────────────────────
-@app.route("/games")
-@login_required
-def games_page():
-    user = get_current_user()
-    games = get_all_games()
-    return render_template_string(GAMES_TEMPLATE, title="Games", user=user, active_page="games", games=games)
-
-@app.route("/games/create", methods=["GET", "POST"])
-@login_required
-def create_game_page():
-    user = get_current_user()
-    if request.method == "POST":
-        title = request.form.get("title", "").strip()
-        html_content = request.form.get("html_content", "").strip()
-        
-        if not title or not html_content:
-            flash("Title and Game HTML content are required.", "error")
-            return render_template_string(CREATE_GAME_TEMPLATE, title="Create Game", user=user, active_page="games")
-            
-        new_game = create_game(title, html_content, user["id"])
-        if new_game:
-            flash(f"Game '{title}' published successfully!", "success")
-            return redirect(url_for("games_page"))
-        else:
-            flash("Failed to publish game to database.", "error")
-            
-    return render_template_string(CREATE_GAME_TEMPLATE, title="Create Game", user=user, active_page="games")
-
-@app.route("/games/<int:game_id>")
-@login_required
-def play_game_page(game_id):
-    user = get_current_user()
-    game = get_game_by_id(game_id)
-    if not game:
-        flash("Game not found.", "error")
-        return redirect(url_for("games_page"))
-    return render_template_string(PLAY_GAME_TEMPLATE, title=game["title"], user=user, game=game, active_page="games")
-
-@app.route("/games/<int:game_id>/content")
-@login_required
-def game_content(game_id):
-    game = get_game_by_id(game_id)
-    if not game:
-        return "Game not found", 404
-    response = make_response(game["html_content"])
-    response.headers["Content-Type"] = "text/html"
-    return response
-
-@app.route("/games/<int:game_id>/delete", methods=["POST"])
-@login_required
-def delete_game(game_id):
-    user = get_current_user()
-    game = get_game_by_id(game_id)
-    if not game:
-        flash("Game not found.", "error")
-        return redirect(url_for("games_page"))
-        
-    if game["creator_id"] != user["id"]:
-        flash("Unauthorized to delete this game.", "error")
-        return redirect(url_for("games_page"))
-        
-    delete_game_by_id(game_id)
-    flash(f"Game '{game['title']}' deleted.", "info")
-    return redirect(url_for("games_page"))
-
