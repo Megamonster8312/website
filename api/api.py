@@ -53,7 +53,6 @@ def login_required(f):
 def get_current_user():
     if "user_id" in session and supabase:
         try:
-            # Force matching variable casting to prevent matching string vs int bugs
             uid = str(session["user_id"])
             res = supabase.table("users").select("*").eq("id", uid).execute()
             return res.data[0] if res.data else None
@@ -158,7 +157,6 @@ def get_avatar_url(filename):
 def create_game(title, html_code, creator_id, creator_username):
     if supabase:
         try:
-            # Cast creator_id explicitly to verify format compatibility
             game_data = {
                 "title": title,
                 "html_code": html_code,
@@ -169,7 +167,6 @@ def create_game(title, html_code, creator_id, creator_username):
             print(f"Supabase deployment response: {res.data}", file=sys.stdout)
             return res.data[0] if res.data else None
         except Exception as e:
-            # Print specific deployment failures to Vercel runtime system logs
             print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
             return None
     return None
@@ -177,7 +174,8 @@ def create_game(title, html_code, creator_id, creator_username):
 def get_all_games():
     if supabase:
         try:
-            res = supabase.table("games").select("*").order("created_at", descending=True).execute()
+            # FIXED: Changed 'descending=True' to 'desc=True' to match correct supabase-py syntax
+            res = supabase.table("games").select("*").order("created_at", desc=True).execute()
             return res.data if res.data else []
         except Exception as e:
             print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
