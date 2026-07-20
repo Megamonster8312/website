@@ -2,6 +2,7 @@ import os
 import uuid
 import hashlib
 import datetime
+import sys
 from functools import wraps
 from flask import (
     Flask, render_template_string, request, redirect,
@@ -12,7 +13,6 @@ from supabase import create_client, Client
 
 # ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
-# Vercel will look for 'app', secret key falls back if env is unset
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "premium_purple_glassmorphism_secret_key_2026")
 
 ALLOWED_AVATAR_EXTENSIONS = {"png"}
@@ -22,12 +22,12 @@ ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
-# Safe initialization wrapper to stop Vercel from failing the top-level app search during build runtime errors
 supabase: Client = None
 if SUPABASE_URL and SUPABASE_KEY:
     try:
         supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-    except Exception:
+    except Exception as e:
+        print(f"CRITICAL: Failed to initialize Supabase client: {e}", file=sys.stderr)
         supabase = None
 
 # ─── Helpers & Database Layer ───────────────────────────────────
@@ -53,36 +53,41 @@ def login_required(f):
 def get_current_user():
     if "user_id" in session and supabase:
         try:
-            res = supabase.table("users").select("*").eq("id", session["user_id"]).execute()
+            # Force matching variable casting to prevent matching string vs int bugs
+            uid = str(session["user_id"])
+            res = supabase.table("users").select("*").eq("id", uid).execute()
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching current user: {e}", file=sys.stderr)
             return None
     return None
 
 def get_user_by_id(user_id):
     if supabase:
         try:
-            res = supabase.table("users").select("*").eq("id", user_id).execute()
+            res = supabase.table("users").select("*").eq("id", str(user_id)).execute()
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching user by ID: {e}", file=sys.stderr)
             return None
     return None
 
 def update_user_field(user_id, field, value):
     if supabase:
         try:
-            supabase.table("users").update({field: value}).eq("id", user_id).execute()
+            supabase.table("users").update({field: value}).eq("id", str(user_id)).execute()
             return True
-        except Exception:
+        except Exception as e:
+            print(f"Error updating user field: {e}", file=sys.stderr)
             return False
     return False
 
 def delete_user_by_id(user_id):
     if supabase:
         try:
-            supabase.table("users").delete().eq("id", user_id).execute()
-        except Exception:
-            pass
+            supabase.table("users").delete().eq("id", str(user_id)).execute()
+        except Exception as e:
+            print(f"Error deleting user: {e}", file=sys.stderr)
 
 def create_user(username, password_hash, avatar_filename=None, bio=""):
     if supabase:
@@ -95,7 +100,8 @@ def create_user(username, password_hash, avatar_filename=None, bio=""):
             }
             res = supabase.table("users").insert(user_data).execute()
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            print(f"Error creating user row: {e}", file=sys.stderr)
             return None
     return None
 
@@ -104,7 +110,8 @@ def get_all_users():
         try:
             res = supabase.table("users").select("*").order("id").execute()
             return res.data if res.data else []
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching all users: {e}", file=sys.stderr)
             return []
     return []
 
@@ -113,7 +120,8 @@ def get_user_by_username(username):
         try:
             res = supabase.table("users").select("*").eq("username", username).execute()
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching username: {e}", file=sys.stderr)
             return None
     return None
 
@@ -122,7 +130,8 @@ def get_total_users():
         try:
             res = supabase.table("users").select("id", count="exact").execute()
             return res.count if res.count is not None else 0
-        except Exception:
+        except Exception as e:
+            print(f"Error counting total users: {e}", file=sys.stderr)
             return 0
     return 0
 
@@ -140,7 +149,8 @@ def get_avatar_url(filename):
     if filename and supabase:
         try:
             return supabase.storage.from_("avatars").get_public_url(filename)
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching storage avatar URL: {e}", file=sys.stderr)
             return None
     return None
 
@@ -148,15 +158,19 @@ def get_avatar_url(filename):
 def create_game(title, html_code, creator_id, creator_username):
     if supabase:
         try:
+            # Cast creator_id explicitly to verify format compatibility
             game_data = {
                 "title": title,
                 "html_code": html_code,
-                "creator_id": creator_id,
+                "creator_id": str(creator_id),
                 "creator_username": creator_username
             }
             res = supabase.table("games").insert(game_data).execute()
+            print(f"Supabase deployment response: {res.data}", file=sys.stdout)
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            # Print specific deployment failures to Vercel runtime system logs
+            print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
             return None
     return None
 
@@ -165,7 +179,8 @@ def get_all_games():
         try:
             res = supabase.table("games").select("*").order("created_at", descending=True).execute()
             return res.data if res.data else []
-        except Exception:
+        except Exception as e:
+            print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
             return []
     return []
 
@@ -174,7 +189,8 @@ def get_game_by_id(game_id):
         try:
             res = supabase.table("games").select("*").eq("id", game_id).execute()
             return res.data[0] if res.data else None
-        except Exception:
+        except Exception as e:
+            print(f"Error loading single game details: {e}", file=sys.stderr)
             return None
     return None
 
@@ -182,7 +198,8 @@ def delete_game_by_id(game_id):
     if supabase:
         try:
             supabase.table("games").delete().eq("id", game_id).execute()
-        except Exception:
+        except Exception as e:
+            print(f"Error deleting arcade game row: {e}", file=sys.stderr)
             pass
 
 @app.before_request
@@ -1068,7 +1085,7 @@ GAMES_TEMPLATE = (
             </div>
             <div style="display:flex; gap:8px; margin-top: auto; width:100%;">
                 <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
-                {% if g.creator_id == user.id %}
+                {% if g.creator_id|string == user.id|string %}
                     <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
                         <button type="submit" class="btn btn-danger" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["trash"] + """</button>
                     </form>
@@ -1129,7 +1146,7 @@ CREATE_GAME_TEMPLATE = (
 document.addEventListener("DOMContentLoaded", function() {
     const gameFileInput = document.getElementById('game-file-input');
     const gameUploadArea = document.getElementById('game-upload-area');
-    const gameCodeArea = document.getElementById('game-code-area') || document.getElementById('gameCodeArea');
+    const gameCodeArea = document.getElementById('gameCodeArea');
     const gameTitleInput = document.getElementById('gameTitleInput');
 
     if (gameFileInput && gameUploadArea) {
@@ -1148,8 +1165,7 @@ document.addEventListener("DOMContentLoaded", function() {
                     return;
                 }
                 
-                // Prefill title from original file name if currently empty
-                if (!gameTitleInput.value.strip) {
+                if (!gameTitleInput.value.trim()) {
                     const cleanName = file.name.replace(/\.[^/.]+$/, "");
                     gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
                 }
@@ -1315,7 +1331,7 @@ def create_game_page():
             flash("Game deployed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
-            flash("Failed to deploy game schema.", "error")
+            flash("Failed to deploy game. Check server logs for deployment crash parameters.", "error")
             
     return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, active_page="games")
 
@@ -1338,7 +1354,7 @@ def delete_game(game_id):
         flash("Game not found.", "error")
         return redirect(url_for("games_page"))
         
-    if game["creator_id"] != user["id"]:
+    if str(game["creator_id"]) != str(user["id"]):
         flash("Unauthorized deletion request.", "error")
         return redirect(url_for("games_page"))
         
@@ -1402,7 +1418,7 @@ def update_account():
 
     user = get_current_user()
     existing = get_user_by_username(username)
-    if existing and existing["id"] != user["id"]:
+    if existing and str(existing["id"]) != str(user["id"]):
         flash("Username already taken.", "error")
         return redirect(url_for("settings"))
 
