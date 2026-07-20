@@ -21,11 +21,13 @@ ALLOWED_EXTENSIONS = {"png"}
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
-if not SUPABASE_URL or not SUPABASE_KEY:
-    # Fallbacks for local testing context before environment variables are injected
-    supabase = None
-else:
-    supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+# Safe initialization wrapper to stop Vercel from failing the top-level app search during build runtime errors
+supabase: Client = None
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    except Exception:
+        supabase = None
 
 # ─── Helpers & Database Layer ───────────────────────────────────
 def hash_password(password):
@@ -46,61 +48,84 @@ def login_required(f):
 
 def get_current_user():
     if "user_id" in session and supabase:
-        res = supabase.table("users").select("*").eq("id", session["user_id"]).execute()
-        return res.data[0] if res.data else None
+        try:
+            res = supabase.table("users").select("*").eq("id", session["user_id"]).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def get_user_by_id(user_id):
     if supabase:
-        res = supabase.table("users").select("*").eq("id", user_id).execute()
-        return res.data[0] if res.data else None
+        try:
+            res = supabase.table("users").select("*").eq("id", user_id).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def update_user_field(user_id, field, value):
     if supabase:
-        supabase.table("users").update({field: value}).eq("id", user_id).execute()
-        return True
+        try:
+            supabase.table("users").update({field: value}).eq("id", user_id).execute()
+            return True
+        except Exception:
+            return False
     return False
 
 def delete_user_by_id(user_id):
     if supabase:
-        supabase.table("users").delete().eq("id", user_id).execute()
+        try:
+            supabase.table("users").delete().eq("id", user_id).execute()
+        except Exception:
+            pass
 
 def create_user(username, password_hash, avatar_filename=None, bio=""):
     if supabase:
-        user_data = {
-            "username": username,
-            "password_hash": password_hash,
-            "avatar_filename": avatar_filename,
-            "bio": bio
-        }
-        res = supabase.table("users").insert(user_data).execute()
-        return res.data[0] if res.data else None
+        try:
+            user_data = {
+                "username": username,
+                "password_hash": password_hash,
+                "avatar_filename": avatar_filename,
+                "bio": bio
+            }
+            res = supabase.table("users").insert(user_data).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def get_all_users():
     if supabase:
-        res = supabase.table("users").select("*").order("id").execute()
-        return res.data if res.data else []
+        try:
+            res = supabase.table("users").select("*").order("id").execute()
+            return res.data if res.data else []
+        except Exception:
+            return []
     return []
 
 def get_user_by_username(username):
     if supabase:
-        res = supabase.table("users").select("*").eq("username", username).execute()
-        return res.data[0] if res.data else None
+        try:
+            res = supabase.table("users").select("*").eq("username", username).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def get_total_users():
     if supabase:
-        res = supabase.table("users").select("id", count="exact").execute()
-        return res.count if res.count is not None else 0
+        try:
+            res = supabase.table("users").select("id", count="exact").execute()
+            return res.count if res.count is not None else 0
+        except Exception:
+            return 0
     return 0
 
 def is_online(last_active_str):
     if not last_active_str:
         return False
     try:
-        # Standardize strings across backend engines
         clean_str = last_active_str.replace("Z", "").split("+")[0]
         last_active = datetime.datetime.fromisoformat(clean_str)
         return (datetime.datetime.utcnow() - last_active).total_seconds() < 300
@@ -109,37 +134,52 @@ def is_online(last_active_str):
 
 def get_avatar_url(filename):
     if filename and supabase:
-        return supabase.storage.from_("avatars").get_public_url(filename)
+        try:
+            return supabase.storage.from_("avatars").get_public_url(filename)
+        except Exception:
+            return None
     return None
 
 # ─── Games Data Layer Handling ────────────────────────────────
 def create_game(title, html_code, creator_id, creator_username):
     if supabase:
-        game_data = {
-            "title": title,
-            "html_code": html_code,
-            "creator_id": creator_id,
-            "creator_username": creator_username
-        }
-        res = supabase.table("games").insert(game_data).execute()
-        return res.data[0] if res.data else None
+        try:
+            game_data = {
+                "title": title,
+                "html_code": html_code,
+                "creator_id": creator_id,
+                "creator_username": creator_username
+            }
+            res = supabase.table("games").insert(game_data).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def get_all_games():
     if supabase:
-        res = supabase.table("games").select("*").order("created_at", descending=True).execute()
-        return res.data if res.data else []
+        try:
+            res = supabase.table("games").select("*").order("created_at", descending=True).execute()
+            return res.data if res.data else []
+        except Exception:
+            return []
     return []
 
 def get_game_by_id(game_id):
     if supabase:
-        res = supabase.table("games").select("*").eq("id", game_id).execute()
-        return res.data[0] if res.data else None
+        try:
+            res = supabase.table("games").select("*").eq("id", game_id).execute()
+            return res.data[0] if res.data else None
+        except Exception:
+            return None
     return None
 
 def delete_game_by_id(game_id):
     if supabase:
-        supabase.table("games").delete().eq("id", game_id).execute()
+        try:
+            supabase.table("games").delete().eq("id", game_id).execute()
+        except Exception:
+            pass
 
 @app.before_request
 def update_last_active():
@@ -168,7 +208,7 @@ ICONS = {
     "hash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
     "shield": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
     "alert": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    "x": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    "x": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" height="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     "check": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     "arrow-left": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     "chevron-right": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
@@ -1000,7 +1040,7 @@ USERS_TEMPLATE = (
 """ + LAYOUT_END
 )
 
-# ─── New Games Templates ──────────────────────────────────────────
+# ─── Games Templates ──────────────────────────────────────────
 GAMES_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
@@ -1062,7 +1102,7 @@ CREATE_GAME_TEMPLATE = (
             </div>
             <div class="form-group">
                 <label>HTML / JS Source Document</label>
-                <textarea class="code-textarea" name="html_code" placeholder="<!DOCTYPE html>&#10;<html>&#10;<head>&#10;  <style> body { background: #000; color: #fff; text-align: center; } </style>&#10;</head>&#10;<body>&#10;  <h1>My Canvas Game</h1>&#10;</body>&#10;</html>" required></textarea>
+                <textarea class="code-textarea" name="html_code" placeholder="<!-- Standalone HTML structure goes here -->" required></textarea>
                 <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
             <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">Deploy New Instance</button>
@@ -1082,7 +1122,6 @@ PLAY_GAME_TEMPLATE = (
     </div>
     
     <div class="game-frame-container">
-        <!-- Secure sandboxing limits network token exposure and frame mutation -->
         <iframe class="game-frame" id="arcadeFrame" sandbox="allow-scripts" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
@@ -1131,11 +1170,14 @@ def signup():
             avatar_filename = f"{uuid.uuid4().hex}.{ext}"
             
             if supabase:
-                supabase.storage.from_("avatars").upload(
-                    path=avatar_filename,
-                    file=avatar.read(),
-                    file_options={"content-type": "image/png"}
-                )
+                try:
+                    supabase.storage.from_("avatars").upload(
+                        path=avatar_filename,
+                        file=avatar.read(),
+                        file_options={"content-type": "image/png"}
+                    )
+                except Exception:
+                    pass
 
         new_user = create_user(username, hash_password(password), avatar_filename, "")
         if new_user:
@@ -1270,7 +1312,7 @@ def update_avatar():
     user = get_current_user()
     if user["avatar_filename"] and supabase:
         try:
-            supabase.storage.from("avatars").remove([user["avatar_filename"]])
+            supabase.storage.from_("avatars").remove([user["avatar_filename"]])
         except Exception:
             pass
 
@@ -1278,14 +1320,17 @@ def update_avatar():
     new_fn = f"{uuid.uuid4().hex}.{ext}"
     
     if supabase:
-        supabase.storage.from_("avatars").upload(
-            path=new_fn,
-            file=avatar.read(),
-            file_options={"content-type": "image/png"}
-        )
-
-    update_user_field(session["user_id"], "avatar_filename", new_fn)
-    flash("Profile picture updated!", "success")
+        try:
+            supabase.storage.from_("avatars").upload(
+                path=new_fn,
+                file=avatar.read(),
+                file_options={"content-type": "image/png"}
+            )
+            update_user_field(session["user_id"], "avatar_filename", new_fn)
+            flash("Profile picture updated!", "success")
+        except Exception:
+            flash("Failed to upload file asset.", "error")
+            
     return redirect(url_for("settings"))
 
 @app.route("/update-account", methods=["POST"])
