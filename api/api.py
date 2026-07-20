@@ -825,7 +825,7 @@ PROFILE_TEMPLATE = (
                     <div class="profile-status offline">""" + ICONS["circle-dot"] + """ Offline</div>
                 {% endif %}
                 <div class="profile-divider"></div>
-                <div class="sidebar-item" class="bio-header">
+                <div class="bio-header">
                     <span class="bio-label">About Me</span>
                     <button type="button" class="bio-edit-btn" onclick="toggleBioEdit()">""" + ICONS["edit"] + """ Edit</button>
                 </div>
@@ -1208,7 +1208,7 @@ document.addEventListener("DOMContentLoaded", function() {
 )
 
 # ─── Immersive Full-Screen Play Template ──────────────────────────
-# MODIFIED: Added sandbox="allow-pointer-lock" option to process advanced cursor tracking scripts securely
+# FIXED: Appended event listening loops to dynamically shift window target focus when pointer-lock breaks (e.g., inside pause menus)
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1221,7 +1221,7 @@ PLAY_GAME_TEMPLATE = """
 <body style="background: #070709;">
 
 <div class="theater-container" id="theaterContainer">
-    <div class="theater-top-bar">
+    <div class="theater-top-bar" id="theaterTopBar">
         <div class="theater-title">{{ game.title }}</div>
         <div class="theater-actions">
             <button class="theater-btn" onclick="toggleTheaterFullscreen()">
@@ -1243,7 +1243,7 @@ function toggleTheaterFullscreen() {
     const container = document.getElementById('theaterContainer');
     if (!document.fullscreenElement) {
         container.requestFullscreen().catch(err => {
-            alert(`Error trying to enable fullscreen mode: ${err.message}`);
+            alert(`Fullscreen configuration activation failed: ${err.message}`);
         });
     } else {
         document.exitFullscreen();
@@ -1256,6 +1256,22 @@ function exitTheater() {
     }
     window.location.href = "{{ url_for('games_page') }}";
 }
+
+// Global key monitoring hook forces focus out of captured iframe bounds when ESC gets pressed
+window.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' || e.keyCode === 27) {
+        document.activeElement.blur();
+        window.focus();
+    }
+});
+
+// Sync focus updates whenever pointer lock releases inside the nested environment context
+document.addEventListener('pointerlockchange', function() {
+    if (!document.pointerLockElement) {
+        document.activeElement.blur();
+        window.focus();
+    }
+});
 </script>
 </body>
 </html>
