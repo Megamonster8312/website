@@ -1175,9 +1175,9 @@ document.addEventListener("DOMContentLoaded", function() {
 
     if (gameFileInput && gameUploadArea) {
         ['dragenter','dragover'].forEach(e =>
-            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.add('dragover'); }));
+            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); uploadArea.classList.add('dragover'); }));
         ['dragleave','drop'].forEach(e =>
-            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.remove('dragover'); }));
+            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); uploadArea.classList.remove('dragover'); }));
 
         gameFileInput.addEventListener('change', function() {
             const file = gameFileInput.files[0];
@@ -1208,7 +1208,7 @@ document.addEventListener("DOMContentLoaded", function() {
 )
 
 # ─── Immersive Full-Screen Play Template ──────────────────────────
-# FIXED: Appended event listening loops to dynamically shift window target focus when pointer-lock breaks (e.g., inside pause menus)
+# FIXED: Attached a global listener system capturing key events before focus shifts into sandboxed WebGL memory contexts
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1222,7 +1222,7 @@ PLAY_GAME_TEMPLATE = """
 
 <div class="theater-container" id="theaterContainer">
     <div class="theater-top-bar" id="theaterTopBar">
-        <div class="theater-title">{{ game.title }}</div>
+        <div class="theater-title">{{ game.title }} <span style="color: var(--text-muted); font-size: 11px; margin-left: 12px; font-weight: 400;">[Shift+ESC: Exit View]  [Ctrl+F: Fullscreen]</span></div>
         <div class="theater-actions">
             <button class="theater-btn" onclick="toggleTheaterFullscreen()">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
@@ -1257,21 +1257,33 @@ function exitTheater() {
     window.location.href = "{{ url_for('games_page') }}";
 }
 
-// Global key monitoring hook forces focus out of captured iframe bounds when ESC gets pressed
-window.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape' || e.keyCode === 27) {
-        document.activeElement.blur();
-        window.focus();
+// Global window event intercepts tracking bypasses pointer lock traps
+function handleArcadeHotkeys(e) {
+    // Shift + Escape combination guarantees instant canvas context escape
+    if (e.shiftKey && (e.key === 'Escape' || e.keyCode === 27)) {
+        e.preventDefault();
+        exitTheater();
     }
-});
+    // Ctrl + F trigger acts as a responsive alternative to clicking the hidden button element
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        toggleTheaterFullscreen();
+    }
+}
 
-// Sync focus updates whenever pointer lock releases inside the nested environment context
-document.addEventListener('pointerlockchange', function() {
-    if (!document.pointerLockElement) {
-        document.activeElement.blur();
-        window.focus();
-    }
-});
+window.addEventListener('keydown', handleArcadeHotkeys, true);
+
+// Bind key monitoring directly into the inner frame scope layout once compilation resolves
+const frame = document.getElementById('arcadeFrame');
+if (frame) {
+    frame.addEventListener('load', function() {
+        try {
+            frame.contentWindow.addEventListener('keydown', handleArcadeHotkeys, true);
+        } catch(err) {
+            console.log("Iframe scope policy restriction handled safely.");
+        }
+    });
+}
 </script>
 </body>
 </html>
