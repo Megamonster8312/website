@@ -825,7 +825,7 @@ PROFILE_TEMPLATE = (
                     <div class="profile-status offline">""" + ICONS["circle-dot"] + """ Offline</div>
                 {% endif %}
                 <div class="profile-divider"></div>
-                <div class="bio-header">
+                <div class="sidebar-item" class="bio-header">
                     <span class="bio-label">About Me</span>
                     <button type="button" class="bio-edit-btn" onclick="toggleBioEdit()">""" + ICONS["edit"] + """ Edit</button>
                 </div>
@@ -1208,7 +1208,7 @@ document.addEventListener("DOMContentLoaded", function() {
 )
 
 # ─── Immersive Full-Screen Play Template ──────────────────────────
-# FIXED: Expanded sandbox privileges and appended pointer-lock features to resolve canvas execution hangs
+# MODIFIED: Added sandbox="allow-pointer-lock" option to process advanced cursor tracking scripts securely
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1234,7 +1234,7 @@ PLAY_GAME_TEMPLATE = """
         </div>
     </div>
     <div class="theater-viewport">
-        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
+        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
 
