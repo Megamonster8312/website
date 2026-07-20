@@ -1523,5 +1523,3 @@ def delete_game(game_id):
     flash(f"Game '{game['title']}' deleted.", "info")
     return redirect(url_for("games_page"))
 
-if __name__ == "__main__":
-    app.run(debug=True, port=5001)
