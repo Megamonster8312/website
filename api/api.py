@@ -1207,7 +1207,8 @@ document.addEventListener("DOMContentLoaded", function() {
 """ + LAYOUT_END
 )
 
-# Immersive Layout Template that removes standard layout navigation framing entirely to mirror your screenshot setup
+# ─── Immersive Full-Screen Play Template ──────────────────────────
+# FIXED: Expanded sandbox privileges and appended pointer-lock features to resolve canvas execution hangs
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1233,7 +1234,7 @@ PLAY_GAME_TEMPLATE = """
         </div>
     </div>
     <div class="theater-viewport">
-        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts" srcdoc="{{ game.html_code | e }}"></iframe>
+        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
 
@@ -1414,7 +1415,7 @@ def edit_game_page(game_id):
         html_code = request.form.get("html_code", "").strip()
 
         if not title or not html_code:
-            flash("Title and source content data fields can't be empty.", "error")
+            flash("Title and source data can't be empty.", "error")
             return redirect(url_for('edit_game_page', game_id=game_id))
 
         updated_game = update_game_fields(game_id, {"title": title, "html_code": html_code})
@@ -1422,7 +1423,7 @@ def edit_game_page(game_id):
             flash("Source updates committed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
-            flash("Failed to push file alterations to remote client database.", "error")
+            flash("Failed to push variations to client database.", "error")
 
     return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
