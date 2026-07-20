@@ -1140,15 +1140,17 @@ CREATE_GAME_TEMPLATE = (
     </div>
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
-        <form method="POST" enctype="multipart/form-data" id="gameDeployForm">
+        <!-- Removed enctype="multipart/form-data" to prevent raw file payload streaming -->
+        <form method="POST" id="gameDeployForm">
             <div class="form-group">
                 <label>Game Title</label>
                 <input class="form-input" type="text" name="title" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
             </div>
 
             <div class="form-group">
-                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Optional — reads straight into the editor)</span></label>
+                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Client-side import — reads text straight to editor)</span></label>
                 <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 16px;">
+                    <!-- Removed name attribute so file object is not sent over HTTP body -->
                     <input type="file" id="game-file-input" accept=".html,.htm">
                     <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
                     <div class="upload-text" style="font-size: 12.5px;">Choose or drag an HTML file</div>
@@ -1194,6 +1196,7 @@ document.addEventListener("DOMContentLoaded", function() {
                     gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
                 }
 
+                // Read file purely in memory on the client side
                 const reader = new FileReader();
                 reader.onload = function(e) {
                     gameCodeArea.value = e.target.result;
@@ -1208,7 +1211,6 @@ document.addEventListener("DOMContentLoaded", function() {
 )
 
 # ─── Immersive Full-Screen Play Template ──────────────────────────
-# MODIFIED: Added sandbox="allow-pointer-lock" option to process advanced cursor tracking scripts securely
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
