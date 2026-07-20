@@ -164,7 +164,6 @@ def create_game(title, html_code, creator_id, creator_username):
                 "creator_username": creator_username
             }
             res = supabase.table("games").insert(game_data).execute()
-            print(f"Supabase deployment response: {res.data}", file=sys.stdout)
             return res.data[0] if res.data else None
         except Exception as e:
             print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
@@ -174,7 +173,6 @@ def create_game(title, html_code, creator_id, creator_username):
 def get_all_games():
     if supabase:
         try:
-            # FIXED: Changed 'descending=True' to 'desc=True' to match correct supabase-py syntax
             res = supabase.table("games").select("*").order("created_at", desc=True).execute()
             return res.data if res.data else []
         except Exception as e:
@@ -189,6 +187,16 @@ def get_game_by_id(game_id):
             return res.data[0] if res.data else None
         except Exception as e:
             print(f"Error loading single game details: {e}", file=sys.stderr)
+            return None
+    return None
+
+def update_game_fields(game_id, update_data):
+    if supabase:
+        try:
+            res = supabase.table("games").update(update_data).eq("id", game_id).execute()
+            return res.data[0] if res.data else None
+        except Exception as e:
+            print(f"Error updating game payload: {e}", file=sys.stderr)
             return None
     return None
 
@@ -521,8 +529,26 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .game-meta { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; }
 .code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
 .code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
-.game-frame-container { width: 100%; height: 560px; background: #ffffff; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4); }
-.game-frame { width: 100%; height: 100%; border: none; }
+
+/* Immersive Play Layout Architecture matching user screenshot */
+.theater-container {
+    position: fixed; inset: 0; background: #070709; z-index: 1000; display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden;
+}
+.theater-top-bar {
+    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0;
+}
+.theater-title { font-size: 14px; font-weight: 700; color: #ececef; letter-spacing: -0.1px; }
+.theater-actions { display: flex; align-items: center; gap: 8px; }
+.theater-btn {
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: #a0a0ab; border-radius: 6px; padding: 6px 14px; font-size: 12px; font-weight: 600; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px;
+}
+.theater-btn:hover { background: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.15); }
+.theater-viewport {
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; background: #070709; position: relative;
+}
+.theater-frame {
+    width: 100%; height: 100%; max-width: 100%; max-height: 100%; border: none; background: transparent; display: block; margin: 0 auto;
+}
 
 /* ─── Responsive & Height Correction ──────── */
 @media (max-width: 768px) {
@@ -544,7 +570,6 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
     .profile-body { padding: 24px 20px; }
     .panel { padding: 20px 16px; }
     .games-grid { grid-template-columns: 1fr; }
-    .game-frame-container { height: 420px; }
 }
 """
 
@@ -1081,9 +1106,10 @@ GAMES_TEMPLATE = (
                     <span>by @{{ g.creator_username }}</span>
                 </div>
             </div>
-            <div style="display:flex; gap:8px; margin-top: auto; width:100%;">
+            <div style="display:flex; gap:8px; margin-top: auto; width:100%; flex-wrap: wrap;">
                 <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
                 {% if g.creator_id|string == user.id|string %}
+                    <a href="{{ url_for('edit_game_page', game_id=g.id) }}" class="btn btn-secondary" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["edit"] + """</a>
                     <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
                         <button type="submit" class="btn btn-danger" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["trash"] + """</button>
                     </form>
@@ -1109,7 +1135,7 @@ CREATE_GAME_TEMPLATE = (
 <div class="page">
     <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Back to Arcade</a>
     <div class="page-header" style="margin-bottom: 24px;">
-        <h1 style="font-size:24px; font-weight:800;">Create New Game</h1>
+        <h1 style="font-size:24px; font-weight:800;">{% if is_edit %}Modify Game Details{% else %}Create New Game{% endif %}</h1>
         <p style="color:var(--text-secondary); font-size:14px;">Upload an HTML file or write custom code directly inside the terminal panel</p>
     </div>
     
@@ -1117,7 +1143,7 @@ CREATE_GAME_TEMPLATE = (
         <form method="POST" enctype="multipart/form-data" id="gameDeployForm">
             <div class="form-group">
                 <label>Game Title</label>
-                <input class="form-input" type="text" name="title" id="gameTitleInput" placeholder="Give your custom game a name" required>
+                <input class="form-input" type="text" name="title" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
             </div>
 
             <div class="form-group">
@@ -1132,10 +1158,10 @@ CREATE_GAME_TEMPLATE = (
 
             <div class="form-group">
                 <label>HTML / JS Source Document</label>
-                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->" required></textarea>
+                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->" required>{{ game.html_code if is_edit else '' }}</textarea>
                 <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
-            <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">Deploy New Instance</button>
+            <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
         </form>
     </div>
 </div>
@@ -1181,21 +1207,58 @@ document.addEventListener("DOMContentLoaded", function() {
 """ + LAYOUT_END
 )
 
-PLAY_GAME_TEMPLATE = (
-    LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
-<div class="page">
-    <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Exit Arcade Engine</a>
-    <div class="page-header" style="margin-bottom: 20px;">
-        <h1 style="font-size:24px; font-weight:800;">Running: {{ game.title }}</h1>
-        <p style="color:var(--text-secondary); font-size:13px;">Created by @{{ game.creator_username }}</p>
+# Immersive Layout Template that removes standard layout navigation framing entirely to mirror your screenshot setup
+PLAY_GAME_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ game.title }} — Arcade Playroom</title>
+    <style>""" + BASE_CSS + """</style>
+</head>
+<body style="background: #070709;">
+
+<div class="theater-container" id="theaterContainer">
+    <div class="theater-top-bar">
+        <div class="theater-title">{{ game.title }}</div>
+        <div class="theater-actions">
+            <button class="theater-btn" onclick="toggleTheaterFullscreen()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                Fullscreen
+            </button>
+            <a href="javascript:void(0);" onclick="exitTheater()" class="theater-btn" style="color: #ececef; font-weight: 700;">
+                ← Exit View
+            </a>
+        </div>
     </div>
-    
-    <div class="game-frame-container">
-        <iframe class="game-frame" id="arcadeFrame" sandbox="allow-scripts" srcdoc="{{ game.html_code | e }}"></iframe>
+    <div class="theater-viewport">
+        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
-""" + LAYOUT_END
-)
+
+<script>
+function toggleTheaterFullscreen() {
+    const container = document.getElementById('theaterContainer');
+    if (!document.fullscreenElement) {
+        container.requestFullscreen().catch(err => {
+            alert(`Error trying to enable fullscreen mode: ${err.message}`);
+        });
+    } else {
+        document.exitFullscreen();
+    }
+}
+
+function exitTheater() {
+    if (document.fullscreenElement) {
+        document.exitFullscreen();
+    }
+    window.location.href = "{{ url_for('games_page') }}";
+}
+</script>
+</body>
+</html>
+"""
 
 # ─── Routes ──────────────────────────────────────────────────────
 @app.route("/")
@@ -1329,9 +1392,39 @@ def create_game_page():
             flash("Game deployed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
-            flash("Failed to deploy game. Check server logs for deployment crash parameters.", "error")
+            flash("Failed to deploy game. Check server logs.", "error")
             
-    return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, active_page="games")
+    return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, is_edit=False, active_page="games")
+
+@app.route("/games/edit/<int:game_id>", methods=["GET", "POST"])
+@login_required
+def edit_game_page(game_id):
+    user = get_current_user()
+    game = get_game_by_id(game_id)
+    if not game:
+        flash("Game configuration row not found.", "error")
+        return redirect(url_for("games_page"))
+
+    if str(game["creator_id"]) != str(user["id"]):
+        flash("Unauthorized code configuration access.", "error")
+        return redirect(url_for("games_page"))
+
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        html_code = request.form.get("html_code", "").strip()
+
+        if not title or not html_code:
+            flash("Title and source content data fields can't be empty.", "error")
+            return redirect(url_for('edit_game_page', game_id=game_id))
+
+        updated_game = update_game_fields(game_id, {"title": title, "html_code": html_code})
+        if updated_game:
+            flash("Source updates committed successfully!", "success")
+            return redirect(url_for("games_page"))
+        else:
+            flash("Failed to push file alterations to remote client database.", "error")
+
+    return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
 @app.route("/games/play/<int:game_id>")
 @login_required
