@@ -6,7 +6,7 @@ import sys
 from functools import wraps
 from flask import (
     Flask, render_template_string, request, redirect,
-    url_for, session, flash
+    url_for, session, flash, jsonify
 )
 from werkzeug.utils import secure_filename
 from supabase import create_client, Client
@@ -29,6 +29,9 @@ if SUPABASE_URL and SUPABASE_KEY:
     except Exception as e:
         print(f"CRITICAL: Failed to initialize Supabase client: {e}", file=sys.stderr)
         supabase = None
+
+# In-memory session store for game upload chunk streams
+GAME_UPLOAD_BUFFERS = {}
 
 # ─── Helpers & Database Layer ───────────────────────────────────
 def hash_password(password):
@@ -529,6 +532,10 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .game-meta { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; }
 .code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
 .code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Progress Bar for Chunk Uploading */
+.progress-container { width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
+.progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease; }
 
 /* Immersive Play Layout Architecture matching user screenshot */
 .theater-container {
@@ -1140,30 +1147,32 @@ CREATE_GAME_TEMPLATE = (
     </div>
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
-        <!-- Removed enctype="multipart/form-data" to prevent raw file payload streaming -->
         <form method="POST" id="gameDeployForm">
+            <input type="hidden" name="upload_id" id="uploadIdInput">
             <div class="form-group">
                 <label>Game Title</label>
                 <input class="form-input" type="text" name="title" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
             </div>
 
             <div class="form-group">
-                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Client-side import — reads text straight to editor)</span></label>
-                <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 16px;">
-                    <!-- Removed name attribute so file object is not sent over HTTP body -->
+                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Increments/Chunk Streaming mode active)</span></label>
+                <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 8px;">
                     <input type="file" id="game-file-input" accept=".html,.htm">
                     <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
-                    <div class="upload-text" style="font-size: 12.5px;">Choose or drag an HTML file</div>
-                    <div class="upload-hint" style="font-size: 10.5px;">Automatically parses text structure into box below</div>
+                    <div class="upload-text" style="font-size: 12.5px;" id="uploadStatusText">Choose or drag an HTML file</div>
+                    <div class="upload-hint" style="font-size: 10.5px;">Splits file into chunks to bypass serverless limits</div>
+                </div>
+                <div class="progress-container" id="progressContainer">
+                    <div class="progress-bar" id="progressBar"></div>
                 </div>
             </div>
 
             <div class="form-group">
-                <label>HTML / JS Source Document</label>
-                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->" required>{{ game.html_code if is_edit else '' }}</textarea>
+                <label>HTML / JS Source Document <span style="color:var(--text-muted); font-weight:400;">(Manual code entry under 2MB)</span></label>
+                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->">{{ game.html_code if is_edit else '' }}</textarea>
                 <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
-            <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
+            <button type="submit" id="submitBtn" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
         </form>
     </div>
 </div>
@@ -1174,6 +1183,13 @@ document.addEventListener("DOMContentLoaded", function() {
     const gameUploadArea = document.getElementById('game-upload-area');
     const gameCodeArea = document.getElementById('gameCodeArea');
     const gameTitleInput = document.getElementById('gameTitleInput');
+    const uploadIdInput = document.getElementById('uploadIdInput');
+    const uploadStatusText = document.getElementById('uploadStatusText');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressBar = document.getElementById('progressBar');
+    const submitBtn = document.getElementById('submitBtn');
+
+    const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5MB chunks to safely stay under Vercel's 4.5MB limit
 
     if (gameFileInput && gameUploadArea) {
         ['dragenter','dragover'].forEach(e =>
@@ -1181,28 +1197,62 @@ document.addEventListener("DOMContentLoaded", function() {
         ['dragleave','drop'].forEach(e =>
             gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.remove('dragover'); }));
 
-        gameFileInput.addEventListener('change', function() {
+        gameFileInput.addEventListener('change', async function() {
             const file = gameFileInput.files[0];
-            if (file) {
-                const ext = file.name.split('.').pop().toLowerCase();
-                if (ext !== 'html' && ext !== 'htm') {
-                    alert('Only standalone HTML files are valid.');
-                    gameFileInput.value = '';
+            if (!file) return;
+
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (ext !== 'html' && ext !== 'htm') {
+                alert('Only standalone HTML files are valid.');
+                gameFileInput.value = '';
+                return;
+            }
+
+            if (!gameTitleInput.value.trim()) {
+                const cleanName = file.name.replace(/\.[^/.]+$/, "");
+                gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+            }
+
+            // Generate unique session upload token
+            const uploadId = "upload_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+            uploadIdInput.value = uploadId;
+
+            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+            uploadStatusText.textContent = `Streaming file in ${totalChunks} chunks...`;
+            progressContainer.style.display = 'block';
+            submitBtn.disabled = true;
+
+            for (let i = 0; i < totalChunks; i++) {
+                const start = i * CHUNK_SIZE;
+                const end = Math.min(file.size, start + CHUNK_SIZE);
+                const blobSlice = file.slice(start, end);
+                const chunkText = await blobSlice.text();
+
+                const response = await fetch('/games/upload-chunk', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        upload_id: uploadId,
+                        chunk_index: i,
+                        total_chunks: totalChunks,
+                        chunk_data: chunkText
+                    })
+                });
+
+                if (!response.ok) {
+                    alert('Chunk streaming failed. Please try again.');
+                    submitBtn.disabled = false;
+                    progressContainer.style.display = 'none';
                     return;
                 }
-                
-                if (!gameTitleInput.value.trim()) {
-                    const cleanName = file.name.replace(/\.[^/.]+$/, "");
-                    gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
-                }
 
-                // Read file purely in memory on the client side
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    gameCodeArea.value = e.target.result;
-                };
-                reader.readAsText(file);
+                const pct = Math.round(((i + 1) / totalChunks) * 100);
+                progressBar.style.width = pct + '%';
             }
+
+            uploadStatusText.textContent = `Upload complete! Ready to deploy.`;
+            submitBtn.disabled = false;
+            gameCodeArea.value = ''; // Clear text area as content is securely cached in streaming buffer
         });
     }
 });
@@ -1370,6 +1420,25 @@ def view_user(user_id):
         return redirect(url_for("users_page"))
     return render_template_string(USER_PROFILE_TEMPLATE, title=viewed_user["username"], user=user, viewed_user=viewed_user, active_page="users")
 
+# ─── Chunked Upload Stream Handler ──────────────────────────────
+@app.route("/games/upload-chunk", methods=["POST"])
+@login_required
+def upload_game_chunk():
+    data = request.get_json()
+    upload_id = data.get("upload_id")
+    chunk_index = data.get("chunk_index")
+    total_chunks = data.get("total_chunks")
+    chunk_data = data.get("chunk_data", "")
+
+    if not upload_id or chunk_index is None or not total_chunks:
+        return jsonify({"status": "error", "message": "Invalid chunk headers"}), 400
+
+    if upload_id not in GAME_UPLOAD_BUFFERS:
+        GAME_UPLOAD_BUFFERS[upload_id] = [None] * total_chunks
+
+    GAME_UPLOAD_BUFFERS[upload_id][chunk_index] = chunk_data
+    return jsonify({"status": "success", "chunk_index": chunk_index})
+
 # ─── Games Active Routes ──────────────────────────────────────────
 @app.route("/games")
 @login_required
@@ -1384,7 +1453,14 @@ def create_game_page():
     user = get_current_user()
     if request.method == "POST":
         title = request.form.get("title", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
+
+        # Reassemble chunks if uploaded via streaming increments
+        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
+            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
+            if all(c is not None for c in chunks):
+                html_code = "".join(chunks)
         
         if not title or not html_code:
             flash("Title and HTML source code can't be empty.", "error")
@@ -1414,7 +1490,13 @@ def edit_game_page(game_id):
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
+
+        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
+            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
+            if all(c is not None for c in chunks):
+                html_code = "".join(chunks)
 
         if not title or not html_code:
             flash("Title and source data can't be empty.", "error")
