@@ -15,7 +15,8 @@ app = Flask(__name__)
 # Vercel will look for 'app', secret key falls back if env is unset
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "premium_purple_glassmorphism_secret_key_2026")
 
-ALLOWED_EXTENSIONS = {"png"}
+ALLOWED_AVATAR_EXTENSIONS = {"png"}
+ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 
 # Connect to Supabase
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
@@ -35,7 +36,10 @@ def hash_password(password):
     return hashlib.sha256((salt + password).encode()).hexdigest()
 
 def allowed_file(filename):
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_AVATAR_EXTENSIONS
+
+def allowed_game_file(filename):
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_GAME_EXTENSIONS
 
 def login_required(f):
     @wraps(f)
@@ -208,7 +212,7 @@ ICONS = {
     "hash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
     "shield": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
     "alert": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    "x": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" height="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    "x": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     "check": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     "arrow-left": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     "chevron-right": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
@@ -1091,24 +1095,75 @@ CREATE_GAME_TEMPLATE = (
     <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Back to Arcade</a>
     <div class="page-header" style="margin-bottom: 24px;">
         <h1 style="font-size:24px; font-weight:800;">Create New Game</h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Paste or type your standalone HTML document code layer below</p>
+        <p style="color:var(--text-secondary); font-size:14px;">Upload an HTML file or write custom code directly inside the terminal panel</p>
     </div>
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
-        <form method="POST">
+        <form method="POST" enctype="multipart/form-data" id="gameDeployForm">
             <div class="form-group">
                 <label>Game Title</label>
-                <input class="form-input" type="text" name="title" placeholder="Give your custom game a name" required>
+                <input class="form-input" type="text" name="title" id="gameTitleInput" placeholder="Give your custom game a name" required>
             </div>
+
+            <div class="form-group">
+                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Optional — reads straight into the editor)</span></label>
+                <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 16px;">
+                    <input type="file" id="game-file-input" accept=".html,.htm">
+                    <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
+                    <div class="upload-text" style="font-size: 12.5px;">Choose or drag an HTML file</div>
+                    <div class="upload-hint" style="font-size: 10.5px;">Automatically parses text structure into box below</div>
+                </div>
+            </div>
+
             <div class="form-group">
                 <label>HTML / JS Source Document</label>
-                <textarea class="code-textarea" name="html_code" placeholder="<!-- Standalone HTML structure goes here -->" required></textarea>
+                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->" required></textarea>
                 <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
             <button type="submit" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">Deploy New Instance</button>
         </form>
     </div>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    const gameFileInput = document.getElementById('game-file-input');
+    const gameUploadArea = document.getElementById('game-upload-area');
+    const gameCodeArea = document.getElementById('game-code-area') || document.getElementById('gameCodeArea');
+    const gameTitleInput = document.getElementById('gameTitleInput');
+
+    if (gameFileInput && gameUploadArea) {
+        ['dragenter','dragover'].forEach(e =>
+            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.add('dragover'); }));
+        ['dragleave','drop'].forEach(e =>
+            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.remove('dragover'); }));
+
+        gameFileInput.addEventListener('change', function() {
+            const file = gameFileInput.files[0];
+            if (file) {
+                const ext = file.name.split('.').pop().toLowerCase();
+                if (ext !== 'html' && ext !== 'htm') {
+                    alert('Only standalone HTML files are valid.');
+                    gameFileInput.value = '';
+                    return;
+                }
+                
+                // Prefill title from original file name if currently empty
+                if (!gameTitleInput.value.strip) {
+                    const cleanName = file.name.replace(/\.[^/.]+$/, "");
+                    gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+                }
+
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    gameCodeArea.value = e.target.result;
+                };
+                reader.readAsText(file);
+            }
+        });
+    }
+});
+</script>
 """ + LAYOUT_END
 )
 
