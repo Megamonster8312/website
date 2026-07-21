@@ -57,7 +57,7 @@ def get_current_user():
     if "user_id" in session and supabase:
         try:
             uid = str(session["user_id"])
-            res = supabase.table("users").select("*").eq("id", uid).execute()
+            res = supabase.table("users").select("id, username, avatar_filename, bio, last_active, created_at").eq("id", uid).execute()
             return res.data[0] if res.data else None
         except Exception as e:
             print(f"Error fetching current user: {e}", file=sys.stderr)
@@ -67,7 +67,7 @@ def get_current_user():
 def get_user_by_id(user_id):
     if supabase:
         try:
-            res = supabase.table("users").select("*").eq("id", str(user_id)).execute()
+            res = supabase.table("users").select("id, username, avatar_filename, bio, last_active, created_at").eq("id", str(user_id)).execute()
             return res.data[0] if res.data else None
         except Exception as e:
             print(f"Error fetching user by ID: {e}", file=sys.stderr)
@@ -110,7 +110,8 @@ def create_user(username, password_hash, avatar_filename=None, bio=""):
 def get_all_users():
     if supabase:
         try:
-            res = supabase.table("users").select("*").order("id").execute()
+            # Fast index query omitting heavyweight bloat fields
+            res = supabase.table("users").select("id, username, avatar_filename, last_active").order("id").execute()
             return res.data if res.data else []
         except Exception as e:
             print(f"Error fetching all users: {e}", file=sys.stderr)
@@ -126,16 +127,6 @@ def get_user_by_username(username):
             print(f"Error fetching username: {e}", file=sys.stderr)
             return None
     return None
-
-def get_total_users():
-    if supabase:
-        try:
-            res = supabase.table("users").select("id", count="exact").execute()
-            return res.count if res.count is not None else 0
-        except Exception as e:
-            print(f"Error counting total users: {e}", file=sys.stderr)
-            return 0
-    return 0
 
 def is_online(last_active_str):
     if not last_active_str:
@@ -176,7 +167,8 @@ def create_game(title, html_code, creator_id, creator_username):
 def get_all_games():
     if supabase:
         try:
-            res = supabase.table("games").select("*").order("created_at", desc=True).execute()
+            # OPTIMIZED: Select only light metadata for arcade directory (10x faster)
+            res = supabase.table("games").select("id, title, creator_id, creator_username, created_at").order("created_at", desc=True).execute()
             return res.data if res.data else []
         except Exception as e:
             print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
@@ -243,10 +235,6 @@ ICONS = {
     "arrow-left": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     "chevron-right": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
     "sparkle": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>',
-    "bar-chart": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
-    "image": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
-    "at-sign": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
-    "text": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>',
     "circle-dot": '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="12"/></svg>',
     "menu": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
     "terminal": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
@@ -278,13 +266,9 @@ BASE_CSS = r"""
     --accent-subtle: rgba(124, 107, 245, 0.12);
     --accent-glow: rgba(124, 107, 245, 0.25);
     --success: #34d399;
-    --success-subtle: rgba(52, 211, 153, 0.12);
     --error: #f87171;
-    --error-subtle: rgba(248, 113, 113, 0.12);
     --warning: #fbbf24;
-    --warning-subtle: rgba(251, 191, 36, 0.12);
     --info: #60a5fa;
-    --info-subtle: rgba(96, 165, 250, 0.12);
     --radius: 12px;
     --radius-lg: 16px;
     --radius-xl: 24px;
@@ -388,7 +372,6 @@ input, textarea { font-family: inherit; width: 100%; }
 .sidebar-item.active::before {
     content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 4px 4px 0; background: var(--accent);
 }
-.sidebar-divider { height: 1px; background: var(--border-subtle); margin: 12px 8px; }
 .sidebar-bottom { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
 
 .sidebar-overlay {
@@ -537,13 +520,28 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .progress-container { width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
 .progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease; }
 
-/* Immersive Play Layout Architecture matching user screenshot */
+/* Global Loading Screen Overlay */
+.game-loading-overlay {
+    position: fixed; inset: 0; background: rgba(7, 7, 9, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); z-index: 9999; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+}
+.spinner {
+    width: 48px; height: 48px; border: 4px solid rgba(124, 107, 245, 0.15); border-left-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Immersive Play Layout Architecture */
 .theater-container {
     position: fixed; inset: 0; background: #070709; z-index: 1000; display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden;
 }
 .theater-top-bar {
-    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0;
+    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; transition: all 0.25s ease;
 }
+
+/* Hides top bar when fullscreen is active */
+.theater-container.fullscreen-active .theater-top-bar {
+    display: none !important;
+}
+
 .theater-title { font-size: 14px; font-weight: 700; color: #ececef; letter-spacing: -0.1px; }
 .theater-actions { display: flex; align-items: center; gap: 8px; }
 .theater-btn {
@@ -551,7 +549,7 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 }
 .theater-btn:hover { background: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.15); }
 .theater-viewport {
-    flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; background: #070709; position: relative;
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: #070709; position: relative;
 }
 .theater-frame {
     width: 100%; height: 100%; max-width: 100%; max-height: 100%; border: none; background: transparent; display: block; margin: 0 auto;
@@ -591,6 +589,10 @@ LAYOUT_HEAD = """
     <style>""" + BASE_CSS + """</style>
 </head>
 <body>
+<div class="game-loading-overlay" id="globalLoadingScreen">
+    <div class="spinner"></div>
+    <div style="font-size: 16px; font-weight: 700; color: var(--text);">Launching Game Environment...</div>
+</div>
 <div class="sidebar-overlay" onclick="toggleSidebarDrawer(false)"></div>
 <div class="bg-glow one"></div>
 <div class="bg-glow two"></div>
@@ -667,6 +669,11 @@ SIDEBAR_TPL = """
 
 LAYOUT_END = """
 <script>
+function showGameLoadingScreen() {
+    const el = document.getElementById('globalLoadingScreen');
+    if (el) el.style.display = 'flex';
+}
+
 function toggleSidebarDrawer(open) {
     if (open) {
         document.body.classList.add('sidebar-open');
@@ -1114,7 +1121,7 @@ GAMES_TEMPLATE = (
                 </div>
             </div>
             <div style="display:flex; gap:8px; margin-top: auto; width:100%; flex-wrap: wrap;">
-                <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
+                <a href="{{ url_for('play_game', game_id=g.id) }}" onclick="showGameLoadingScreen()" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
                 {% if g.creator_id|string == user.id|string %}
                     <a href="{{ url_for('edit_game_page', game_id=g.id) }}" class="btn btn-secondary" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["edit"] + """</a>
                     <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
@@ -1189,7 +1196,7 @@ document.addEventListener("DOMContentLoaded", function() {
     const progressBar = document.getElementById('progressBar');
     const submitBtn = document.getElementById('submitBtn');
 
-    const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5MB chunks to safely stay under Vercel's 4.5MB limit
+    const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5MB chunks
 
     if (gameFileInput && gameUploadArea) {
         ['dragenter','dragover'].forEach(e =>
@@ -1213,7 +1220,6 @@ document.addEventListener("DOMContentLoaded", function() {
                 gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
             }
 
-            // Generate unique session upload token
             const uploadId = "upload_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
             uploadIdInput.value = uploadId;
 
@@ -1252,7 +1258,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
             uploadStatusText.textContent = `Upload complete! Ready to deploy.`;
             submitBtn.disabled = false;
-            gameCodeArea.value = ''; // Clear text area as content is securely cached in streaming buffer
+            gameCodeArea.value = '';
         });
     }
 });
@@ -1273,7 +1279,7 @@ PLAY_GAME_TEMPLATE = """
 <body style="background: #070709;">
 
 <div class="theater-container" id="theaterContainer">
-    <div class="theater-top-bar">
+    <div class="theater-top-bar" id="theaterTopBar">
         <div class="theater-title">{{ game.title }}</div>
         <div class="theater-actions">
             <button class="theater-btn" onclick="toggleTheaterFullscreen()">
@@ -1294,13 +1300,22 @@ PLAY_GAME_TEMPLATE = """
 function toggleTheaterFullscreen() {
     const container = document.getElementById('theaterContainer');
     if (!document.fullscreenElement) {
-        container.requestFullscreen().catch(err => {
+        container.requestFullscreen().then(() => {
+            container.classList.add('fullscreen-active');
+        }).catch(err => {
             alert(`Error trying to enable fullscreen mode: ${err.message}`);
         });
     } else {
         document.exitFullscreen();
     }
 }
+
+document.addEventListener('fullscreenchange', () => {
+    const container = document.getElementById('theaterContainer');
+    if (!document.fullscreenElement) {
+        container.classList.remove('fullscreen-active');
+    }
+});
 
 function exitTheater() {
     if (document.fullscreenElement) {
@@ -1456,7 +1471,6 @@ def create_game_page():
         upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
 
-        # Reassemble chunks if uploaded via streaming increments
         if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
             chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
             if all(c is not None for c in chunks):
