@@ -6,7 +6,7 @@ import sys
 from functools import wraps
 from flask import (
     Flask, render_template_string, request, redirect,
-    url_for, session, flash, jsonify
+    url_for, session, flash, jsonify, g
 )
 from werkzeug.utils import secure_filename
 from supabase import create_client, Client
@@ -19,8 +19,8 @@ ALLOWED_AVATAR_EXTENSIONS = {"png"}
 ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 
 # Connect to Supabase
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+SUPABASE_URL = os.environ.get("SUPABASE_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
 supabase: Client = None
 if SUPABASE_URL and SUPABASE_KEY:
@@ -30,7 +30,10 @@ if SUPABASE_URL and SUPABASE_KEY:
         print(f"CRITICAL: Failed to initialize Supabase client: {e}", file=sys.stderr)
         supabase = None
 
-# ─── Helpers & Database Layer ───────────────────────────────────
+# In-memory session store for game upload chunk streams
+GAME_UPLOAD_BUFFERS = {}
+
+# ─── Helpers & High-Performance Data Layer ──────────────────────
 def hash_password(password):
     salt = "flaskapp_salt_2024"
     return hashlib.sha256((salt + password).encode()).hexdigest()
@@ -51,15 +54,18 @@ def login_required(f):
     return decorated
 
 def get_current_user():
-    if "user_id" in session and supabase:
+    """Memoized per-request user lookup to avoid redundant database roundtrips."""
+    if "user_id" not in session or not supabase:
+        return None
+    if not hasattr(g, "current_user"):
         try:
             uid = str(session["user_id"])
             res = supabase.table("users").select("*").eq("id", uid).execute()
-            return res.data[0] if res.data else None
+            g.current_user = res.data[0] if res.data else None
         except Exception as e:
             print(f"Error fetching current user: {e}", file=sys.stderr)
-            return None
-    return None
+            g.current_user = None
+    return g.current_user
 
 def get_user_by_id(user_id):
     if supabase:
@@ -107,7 +113,7 @@ def create_user(username, password_hash, avatar_filename=None, bio=""):
 def get_all_users():
     if supabase:
         try:
-            res = supabase.table("users").select("*").order("id").execute()
+            res = supabase.table("users").select("id, username, avatar_filename, last_active, bio, created_at").order("id").execute()
             return res.data if res.data else []
         except Exception as e:
             print(f"Error fetching all users: {e}", file=sys.stderr)
@@ -143,8 +149,8 @@ def get_avatar_url(filename):
             return None
     return None
 
-# ─── Games Data Layer Handling ────────────────────────────────
-def create_game(title, html_code, creator_id, creator_username, storage_url=None):
+# ─── Optimized Games Data Layer Handling ──────────────────────
+def create_game(title, html_code, creator_id, creator_username):
     if supabase:
         try:
             game_data = {
@@ -153,9 +159,6 @@ def create_game(title, html_code, creator_id, creator_username, storage_url=None
                 "creator_id": str(creator_id),
                 "creator_username": creator_username
             }
-            if storage_url:
-                game_data["storage_url"] = storage_url
-
             res = supabase.table("games").insert(game_data).execute()
             return res.data[0] if res.data else None
         except Exception as e:
@@ -164,10 +167,10 @@ def create_game(title, html_code, creator_id, creator_username, storage_url=None
     return None
 
 def get_all_games():
+    """Fetches list of games excluding high-payload HTML code to maximize page loading speed."""
     if supabase:
         try:
-            # High-performance selective query omitting raw code payloads
-            res = supabase.table("games").select("id, title, creator_id, creator_username, created_at, storage_url").order("created_at", desc=True).execute()
+            res = supabase.table("games").select("id, title, creator_id, creator_username, created_at").order("created_at", desc=True).execute()
             return res.data if res.data else []
         except Exception as e:
             print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
@@ -234,6 +237,10 @@ ICONS = {
     "arrow-left": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     "chevron-right": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
     "sparkle": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>',
+    "bar-chart": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
+    "image": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+    "at-sign": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+    "text": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>',
     "circle-dot": '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="12"/></svg>',
     "menu": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
     "terminal": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
@@ -265,9 +272,13 @@ BASE_CSS = r"""
     --accent-subtle: rgba(124, 107, 245, 0.12);
     --accent-glow: rgba(124, 107, 245, 0.25);
     --success: #34d399;
+    --success-subtle: rgba(52, 211, 153, 0.12);
     --error: #f87171;
+    --error-subtle: rgba(248, 113, 113, 0.12);
     --warning: #fbbf24;
+    --warning-subtle: rgba(251, 191, 36, 0.12);
     --info: #60a5fa;
+    --info-subtle: rgba(96, 165, 250, 0.12);
     --radius: 12px;
     --radius-lg: 16px;
     --radius-xl: 24px;
@@ -371,6 +382,7 @@ input, textarea { font-family: inherit; width: 100%; }
 .sidebar-item.active::before {
     content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 4px 4px 0; background: var(--accent);
 }
+.sidebar-divider { height: 1px; background: var(--border-subtle); margin: 12px 8px; }
 .sidebar-bottom { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
 
 .sidebar-overlay {
@@ -515,28 +527,20 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
 .code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
 
-/* Global Instant Loading Screen Overlay */
-.game-loading-overlay {
-    position: fixed; inset: 0; background: rgba(7, 7, 9, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); z-index: 9999; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
-}
-.spinner {
-    width: 48px; height: 48px; border: 4px solid rgba(124, 107, 245, 0.15); border-left-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
+/* Progress Bar for Chunk Uploading */
+.progress-container { width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
+.progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease; }
 
 /* Immersive Play Layout Architecture */
 .theater-container {
     position: fixed; inset: 0; background: #070709; z-index: 1000; display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden;
 }
 .theater-top-bar {
-    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; transition: all 0.25s ease;
+    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; transition: all 0.2s ease;
 }
-
-/* Hides top bar cleanly when in full screen */
-.theater-container.fullscreen-active .theater-top-bar {
+.theater-container.is-fullscreen .theater-top-bar {
     display: none !important;
 }
-
 .theater-title { font-size: 14px; font-weight: 700; color: #ececef; letter-spacing: -0.1px; }
 .theater-actions { display: flex; align-items: center; gap: 8px; }
 .theater-btn {
@@ -544,11 +548,23 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 }
 .theater-btn:hover { background: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.15); }
 .theater-viewport {
-    flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: #070709; position: relative;
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: #070709; position: relative; width: 100%; height: 100%;
 }
 .theater-frame {
-    width: 100%; height: 100%; max-width: 100%; max-height: 100%; border: none; background: transparent; display: block; margin: 0 auto;
+    width: 100%; height: 100%; border: none; background: transparent; display: block; margin: 0 auto;
 }
+
+/* Glassmorphism Global Game Launcher Overlay */
+.game-loading-overlay {
+    position: fixed; inset: 0; background: rgba(7, 7, 9, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.game-loading-overlay.active { opacity: 1; pointer-events: auto; }
+.spinner {
+    width: 44px; height: 44px; border: 3.5px solid rgba(124, 107, 245, 0.15); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ─── Responsive & Height Correction ──────── */
 @media (max-width: 768px) {
@@ -581,16 +597,20 @@ LAYOUT_HEAD = """
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }} — MyApp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <style>""" + BASE_CSS + """</style>
 </head>
 <body>
-<div class="game-loading-overlay" id="globalLoadingScreen">
-    <div class="spinner"></div>
-    <div style="font-size: 16px; font-weight: 700; color: var(--text);">Launching Game Environment...</div>
-</div>
 <div class="sidebar-overlay" onclick="toggleSidebarDrawer(false)"></div>
 <div class="bg-glow one"></div>
 <div class="bg-glow two"></div>
+
+<!-- Instant Launch Loader Overlay -->
+<div class="game-loading-overlay" id="gameLauncherOverlay">
+    <div class="spinner"></div>
+    <div style="font-size: 15px; font-weight: 700; color: #ececef; letter-spacing: -0.2px;">Launching Game Module...</div>
+</div>
 """
 
 FLASH_HTML = """
@@ -620,7 +640,7 @@ HEADER_LOGGED_IN = """
     <div class="header-right">
         <a href="{{ url_for('profile') }}" class="header-user">
             {% if user.avatar_filename %}
-                <img src="{{ get_avatar_url(user.avatar_filename) }}" alt="">
+                <img src="{{ get_avatar_url(user.avatar_filename) }}" alt="" loading="eager">
             {% else %}
                 <div class="ph-avatar">{{ user.username[0]|upper }}</div>
             {% endif %}
@@ -664,11 +684,6 @@ SIDEBAR_TPL = """
 
 LAYOUT_END = """
 <script>
-function showGameLoadingScreen() {
-    const el = document.getElementById('globalLoadingScreen');
-    if (el) el.style.display = 'flex';
-}
-
 function toggleSidebarDrawer(open) {
     if (open) {
         document.body.classList.add('sidebar-open');
@@ -681,6 +696,13 @@ function toggleSidebarMobile(event) {
     event.stopPropagation();
     const isOpen = document.body.classList.contains('sidebar-open');
     toggleSidebarDrawer(!isOpen);
+}
+
+function showGameLoadingScreen() {
+    const overlay = document.getElementById('gameLauncherOverlay');
+    if (overlay) {
+        overlay.classList.add('active');
+    }
 }
 
 setTimeout(() => {
@@ -1065,7 +1087,7 @@ USERS_TEMPLATE = (
         <div class="user-card {% if u.id == user.id %}user-card-you{% endif %}" onclick="window.location.href='{{ url_for('view_user', user_id=u.id) }}'">
             <div style="position: relative; flex-shrink: 0; width: 64px; height: 64px;">
                 {% if u.avatar_filename %}
-                    <img src="{{ get_avatar_url(u.avatar_filename) }}" class="avatar" style="width: 100%; height: 100%; margin: 0;" alt="">
+                    <img src="{{ get_avatar_url(u.avatar_filename) }}" class="avatar" style="width: 100%; height: 100%; margin: 0;" alt="" loading="lazy">
                 {% else %}
                     <div class="avatar-ph" style="width: 100%; height: 100%; margin: 0;">{{ u.username[0]|upper }}</div>
                 {% endif %}
@@ -1116,7 +1138,7 @@ GAMES_TEMPLATE = (
                 </div>
             </div>
             <div style="display:flex; gap:8px; margin-top: auto; width:100%; flex-wrap: wrap;">
-                <a href="{{ url_for('play_game', game_id=g.id) }}" onclick="showGameLoadingScreen()" class="btn btn-secondary" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
+                <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" onclick="showGameLoadingScreen()" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
                 {% if g.creator_id|string == user.id|string %}
                     <a href="{{ url_for('edit_game_page', game_id=g.id) }}" class="btn btn-secondary" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["edit"] + """</a>
                     <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
@@ -1150,19 +1172,22 @@ CREATE_GAME_TEMPLATE = (
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
         <form method="POST" id="gameDeployForm">
-            <input type="hidden" name="storage_url" id="storageUrlInput" value="{{ game.storage_url if is_edit and game.storage_url else '' }}">
+            <input type="hidden" name="upload_id" id="uploadIdInput">
             <div class="form-group">
                 <label>Game Title</label>
                 <input class="form-input" type="text" name="title" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
             </div>
 
             <div class="form-group">
-                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Direct Cloud Storage — Unlimited File Size)</span></label>
+                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Increments/Chunk Streaming mode active)</span></label>
                 <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 8px;">
                     <input type="file" id="game-file-input" accept=".html,.htm">
                     <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
                     <div class="upload-text" style="font-size: 12.5px;" id="uploadStatusText">Choose or drag an HTML file</div>
-                    <div class="upload-hint" style="font-size: 10.5px;">Directly streams to cloud storage without server limits</div>
+                    <div class="upload-hint" style="font-size: 10.5px;">Splits file into chunks to bypass serverless limits</div>
+                </div>
+                <div class="progress-container" id="progressContainer">
+                    <div class="progress-bar" id="progressBar"></div>
                 </div>
             </div>
 
@@ -1182,12 +1207,13 @@ document.addEventListener("DOMContentLoaded", function() {
     const gameUploadArea = document.getElementById('game-upload-area');
     const gameCodeArea = document.getElementById('gameCodeArea');
     const gameTitleInput = document.getElementById('gameTitleInput');
-    const storageUrlInput = document.getElementById('storageUrlInput');
+    const uploadIdInput = document.getElementById('uploadIdInput');
     const uploadStatusText = document.getElementById('uploadStatusText');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressBar = document.getElementById('progressBar');
     const submitBtn = document.getElementById('submitBtn');
 
-    const SUPABASE_URL = "{{ config['SUPABASE_URL'] }}";
-    const SUPABASE_KEY = "{{ config['SUPABASE_KEY'] }}";
+    const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5MB chunks
 
     if (gameFileInput && gameUploadArea) {
         ['dragenter','dragover'].forEach(e =>
@@ -1211,42 +1237,45 @@ document.addEventListener("DOMContentLoaded", function() {
                 gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
             }
 
-            uploadStatusText.textContent = "Uploading directly to cloud storage...";
+            const uploadId = "upload_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+            uploadIdInput.value = uploadId;
+
+            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+            uploadStatusText.textContent = `Streaming file in ${totalChunks} chunks...`;
+            progressContainer.style.display = 'block';
             submitBtn.disabled = true;
 
-            try {
-                // If file is large, upload directly to Supabase Storage Bucket
-                const cleanFilename = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}.html`;
-                
-                const response = await fetch(`${SUPABASE_URL}/storage/v1/object/games/${cleanFilename}`, {
+            for (let i = 0; i < totalChunks; i++) {
+                const start = i * CHUNK_SIZE;
+                const end = Math.min(file.size, start + CHUNK_SIZE);
+                const blobSlice = file.slice(start, end);
+                const chunkText = await blobSlice.text();
+
+                const response = await fetch('/games/upload-chunk', {
                     method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${SUPABASE_KEY}`,
-                        'x-upsert': 'true',
-                        'Content-Type': 'text/html'
-                    },
-                    body: file
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        upload_id: uploadId,
+                        chunk_index: i,
+                        total_chunks: totalChunks,
+                        chunk_data: chunkText
+                    })
                 });
 
-                if (response.ok) {
-                    const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/games/${cleanFilename}`;
-                    storageUrlInput.value = publicUrl;
-                    uploadStatusText.textContent = "Upload successful! Ready to deploy.";
-                    gameCodeArea.value = ""; // Clear code area to keep post body lightweight
-                } else {
-                    // Fallback to client-side text parsing for smaller files
-                    const text = await file.text();
-                    gameCodeArea.value = text;
-                    uploadStatusText.textContent = "Parsed directly to editor!";
+                if (!response.ok) {
+                    alert('Chunk streaming failed. Please try again.');
+                    submitBtn.disabled = false;
+                    progressContainer.style.display = 'none';
+                    return;
                 }
-            } catch (err) {
-                console.error("Direct upload error:", err);
-                const text = await file.text();
-                gameCodeArea.value = text;
-                uploadStatusText.textContent = "Parsed to editor.";
-            } finally {
-                submitBtn.disabled = false;
+
+                const pct = Math.round(((i + 1) / totalChunks) * 100);
+                progressBar.style.width = pct + '%';
             }
+
+            uploadStatusText.textContent = `Upload complete! Ready to deploy.`;
+            submitBtn.disabled = false;
+            gameCodeArea.value = ''; 
         });
     }
 });
@@ -1280,11 +1309,7 @@ PLAY_GAME_TEMPLATE = """
         </div>
     </div>
     <div class="theater-viewport">
-        {% if game.storage_url %}
-            <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay" src="{{ game.storage_url }}"></iframe>
-        {% else %}
-            <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
-        {% endif %}
+        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
     </div>
 </div>
 
@@ -1292,22 +1317,29 @@ PLAY_GAME_TEMPLATE = """
 function toggleTheaterFullscreen() {
     const container = document.getElementById('theaterContainer');
     if (!document.fullscreenElement) {
-        container.requestFullscreen().then(() => {
-            container.classList.add('fullscreen-active');
-        }).catch(err => {
-            alert(`Error trying to enable fullscreen mode: ${err.message}`);
-        });
+        if (container.requestFullscreen) {
+            container.requestFullscreen();
+        } else if (container.webkitRequestFullscreen) {
+            container.webkitRequestFullscreen();
+        }
     } else {
-        document.exitFullscreen();
+        if (document.exitFullscreen) {
+            document.exitFullscreen();
+        }
     }
 }
 
-document.addEventListener('fullscreenchange', () => {
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+function handleFullscreenChange() {
     const container = document.getElementById('theaterContainer');
-    if (!document.fullscreenElement) {
-        container.classList.remove('fullscreen-active');
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+        container.classList.add('is-fullscreen');
+    } else {
+        container.classList.remove('is-fullscreen');
     }
-});
+}
 
 function exitTheater() {
     if (document.fullscreenElement) {
@@ -1427,6 +1459,25 @@ def view_user(user_id):
         return redirect(url_for("users_page"))
     return render_template_string(USER_PROFILE_TEMPLATE, title=viewed_user["username"], user=user, viewed_user=viewed_user, active_page="users")
 
+# ─── Chunked Upload Stream Handler ──────────────────────────────
+@app.route("/games/upload-chunk", methods=["POST"])
+@login_required
+def upload_game_chunk():
+    data = request.get_json()
+    upload_id = data.get("upload_id")
+    chunk_index = data.get("chunk_index")
+    total_chunks = data.get("total_chunks")
+    chunk_data = data.get("chunk_data", "")
+
+    if not upload_id or chunk_index is None or not total_chunks:
+        return jsonify({"status": "error", "message": "Invalid chunk headers"}), 400
+
+    if upload_id not in GAME_UPLOAD_BUFFERS:
+        GAME_UPLOAD_BUFFERS[upload_id] = [None] * total_chunks
+
+    GAME_UPLOAD_BUFFERS[upload_id][chunk_index] = chunk_data
+    return jsonify({"status": "success", "chunk_index": chunk_index})
+
 # ─── Games Active Routes ──────────────────────────────────────────
 @app.route("/games")
 @login_required
@@ -1441,23 +1492,25 @@ def create_game_page():
     user = get_current_user()
     if request.method == "POST":
         title = request.form.get("title", "").strip()
-        storage_url = request.form.get("storage_url", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
+
+        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
+            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
+            if all(c is not None for c in chunks):
+                html_code = "".join(chunks)
         
-        if not title or (not html_code and not storage_url):
-            flash("Title and source content can't be empty.", "error")
+        if not title or not html_code:
+            flash("Title and HTML source code can't be empty.", "error")
             return redirect(url_for("create_game_page"))
             
-        new_game = create_game(title, html_code, user["id"], user["username"], storage_url)
+        new_game = create_game(title, html_code, user["id"], user["username"])
         if new_game:
             flash("Game deployed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
             flash("Failed to deploy game. Check server logs.", "error")
             
-    # Inject config variables securely for JS client storage calls
-    app.config["SUPABASE_URL"] = SUPABASE_URL
-    app.config["SUPABASE_KEY"] = SUPABASE_KEY
     return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, is_edit=False, active_page="games")
 
 @app.route("/games/edit/<int:game_id>", methods=["GET", "POST"])
@@ -1475,26 +1528,25 @@ def edit_game_page(game_id):
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
-        storage_url = request.form.get("storage_url", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
 
-        if not title or (not html_code and not storage_url):
+        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
+            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
+            if all(c is not None for c in chunks):
+                html_code = "".join(chunks)
+
+        if not title or not html_code:
             flash("Title and source data can't be empty.", "error")
             return redirect(url_for('edit_game_page', game_id=game_id))
 
-        update_payload = {"title": title, "html_code": html_code}
-        if storage_url:
-            update_payload["storage_url"] = storage_url
-
-        updated_game = update_game_fields(game_id, update_payload)
+        updated_game = update_game_fields(game_id, {"title": title, "html_code": html_code})
         if updated_game:
             flash("Source updates committed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
             flash("Failed to push variations to client database.", "error")
 
-    app.config["SUPABASE_URL"] = SUPABASE_URL
-    app.config["SUPABASE_KEY"] = SUPABASE_KEY
     return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
 @app.route("/games/play/<int:game_id>")
