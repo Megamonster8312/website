@@ -101,7 +101,7 @@ def create_user(username, password_hash, avatar_filename=None, bio=""):
                 "username": username,
                 "password_hash": password_hash,
                 "avatar_filename": avatar_filename,
-                "bio": bio
+                "bio": ""
             }
             res = supabase.table("users").insert(user_data).execute()
             return res.data[0] if res.data else None
@@ -984,7 +984,7 @@ SETTINGS_TEMPLATE = (
 <div class="page">
     <div class="page-header" style="margin-bottom: 24px;">
         <h1 style="font-size:24px; font-weight:800;">""" + ICONS["settings"] + """ Account Settings</h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Manage your account details and profile</p>
+        <p style="color:var(--text-secondary); font-size:14px;">Manage your profile picture and customize your bio</p>
     </div>
     <div class="panel" style="max-width: 900px; margin: 0 auto;">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 40px; width: 100%;">
@@ -1015,18 +1015,6 @@ SETTINGS_TEMPLATE = (
                     </div>
                     <button type="submit" class="btn btn-primary btn-full" style="margin-top:12px; height: 38px;">Save Profile Picture</button>
                 </form>
-                <div class="panel-title" style="margin-top: 32px; margin-bottom: 16px;">""" + ICONS["edit"] + """ Account Details</div>
-                <form method="POST" action="{{ url_for('update_account') }}" style="width: 100%;">
-                    <div class="form-group" style="margin-bottom: 16px;">
-                        <label style="font-size: 12.5px;">""" + ICONS["hash"] + """ User ID</label>
-                        <input class="form-input" type="text" value="#{{ user.id }}" disabled style="height: 38px; font-size: 13.5px;">
-                    </div>
-                    <div class="form-group" style="margin-bottom: 20px;">
-                        <label style="font-size: 12.5px;">""" + ICONS["user"] + """ Username</label>
-                        <input class="form-input" type="text" name="username" value="{{ user.username }}" required style="height: 38px; font-size: 13.5px;">
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-full" style="height: 38px;">Save Username</button>
-                </form>
             </div>
             <div style="min-width: 0; width: 100%;">
                 <div class="panel-title" style="margin-bottom: 16px;">""" + ICONS["text"] + """ Profile Bio</div>
@@ -1037,24 +1025,6 @@ SETTINGS_TEMPLATE = (
                         <div class="form-hint" style="font-size: 11px;">Maximum 300 characters</div>
                     </div>
                     <button type="submit" class="btn btn-primary btn-full" style="height: 38px;">Update Bio</button>
-                </form>
-                <div class="panel-title" style="margin-bottom: 16px;">""" + ICONS["key"] + """ Change Password</div>
-                <form method="POST" action="{{ url_for('change_password') }}" style="width: 100%;">
-                    <div class="form-group" style="margin-bottom: 14px;">
-                        <label style="font-size: 12.5px;">""" + ICONS["lock"] + """ Current Password</label>
-                        <input class="form-input" type="password" name="current_password" placeholder="Enter current password" required style="height: 38px; font-size: 13.5px;">
-                    </div>
-                    <div class="form-row" style="gap: 12px; margin-bottom: 20px; width: 100%;">
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label style="font-size: 12.5px;">""" + ICONS["lock"] + """ New Password</label>
-                            <input class="form-input" type="password" name="new_password" placeholder="Min 6 chars" required style="height: 38px; font-size: 13.5px;">
-                        </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label style="font-size: 12.5px;">""" + ICONS["shield"] + """ Confirm</label>
-                            <input class="form-input" type="password" name="confirm_password" placeholder="Repeat" required style="height: 38px; font-size: 13.5px;">
-                        </div>
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-full" style="height: 38px;">Change Password</button>
                 </form>
             </div>
         </div>
@@ -1618,28 +1588,6 @@ def update_avatar():
             
     return redirect(url_for("settings"))
 
-@app.route("/update-account", methods=["POST"])
-@login_required
-def update_account():
-    username = request.form.get("username", "").strip()
-    if not username:
-        flash("Username is required.", "error")
-        return redirect(url_for("settings"))
-
-    if len(username) < 3 or len(username) > 20:
-        flash("Username must be 3–20 characters.", "error")
-        return redirect(url_for("settings"))
-
-    user = get_current_user()
-    existing = get_user_by_username(username)
-    if existing and str(existing["id"]) != str(user["id"]):
-        flash("Username already taken.", "error")
-        return redirect(url_for("settings"))
-
-    update_user_field(session["user_id"], "username", username)
-    flash("Username updated!", "success")
-    return redirect(url_for("settings"))
-
 @app.route("/update-bio", methods=["POST"])
 @login_required
 def update_bio():
@@ -1649,30 +1597,6 @@ def update_bio():
     update_user_field(session["user_id"], "bio", bio)
     flash("Bio updated!", "success")
     return redirect(request.referrer or url_for("settings"))
-
-@app.route("/change-password", methods=["POST"])
-@login_required
-def change_password():
-    current = request.form.get("current_password", "")
-    new_pw = request.form.get("new_password", "")
-    confirm = request.form.get("confirm_password", "")
-    user = get_current_user()
-
-    if hash_password(current) != user["password_hash"]:
-        flash("Current password is incorrect.", "error")
-        return redirect(url_for("settings"))
-
-    if len(new_pw) < 6:
-        flash("New password must be at least 6 characters.", "error")
-        return redirect(url_for("settings"))
-
-    if new_pw != confirm:
-        flash("New passwords don't match.", "error")
-        return redirect(url_for("settings"))
-
-    update_user_field(session["user_id"], "password_hash", hash_password(new_pw))
-    flash("Password updated!", "success")
-    return redirect(url_for("settings"))
 
 @app.route("/delete-account", methods=["POST"])
 @login_required
