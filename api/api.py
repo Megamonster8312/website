@@ -6,7 +6,7 @@ import os
 import sys
 import uuid
 import firebase_admin
-from firebase_admin import credentials, db, storage
+from firebase_admin import credentials, db
 from flask import (
     Flask,
     flash,
@@ -18,27 +18,19 @@ from flask import (
     session,
     url_for,
 )
-from werkzeug.utils import secure_filename
 
 # ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "premium_purple_glassmorphism_secret_key_2026")
 
-ALLOWED_AVATAR_EXTENSIONS = {"png"}
 ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 
 FIREBASE_DATABASE_URL = os.environ.get(
     "FIREBASE_DATABASE_URL",
     "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
 )
-FIREBASE_STORAGE_BUCKET = os.environ.get(
-    "FIREBASE_STORAGE_BUCKET",
-    "device-streaming-272daf52.firebasestorage.app"
-)
 FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
 FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
-
-bucket = None
 
 try:
     if not firebase_admin._apps:
@@ -51,15 +43,12 @@ try:
 
         options = {
             "databaseURL": FIREBASE_DATABASE_URL,
-            "storageBucket": FIREBASE_STORAGE_BUCKET,
         }
 
         if cred:
             firebase_admin.initialize_app(cred, options)
         else:
             firebase_admin.initialize_app(options=options)
-
-    bucket = storage.bucket()
 except Exception as e:
     print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
 
@@ -70,9 +59,6 @@ GAME_UPLOAD_BUFFERS = {}
 def hash_password(password):
     salt = "flaskapp_salt_2024"
     return hashlib.sha256((salt + password).encode()).hexdigest()
-
-def allowed_file(filename):
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_AVATAR_EXTENSIONS
 
 def allowed_game_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_GAME_EXTENSIONS
@@ -128,13 +114,13 @@ def delete_user_by_id(user_id):
     except Exception as e:
         print(f"Error deleting user: {e}", file=sys.stderr)
 
-def create_user(username, password_hash, avatar_filename=None, bio=""):
+def create_user(username, password_hash, avatar_url=None, bio=""):
     try:
         now = datetime.datetime.utcnow().isoformat()
         user_data = {
             "username": username,
             "password_hash": password_hash,
-            "avatar_filename": avatar_filename,
+            "avatar_url": avatar_url or "",
             "bio": bio,
             "created_at": now,
             "last_active": now,
@@ -185,17 +171,6 @@ def is_online(last_active_str):
         return (datetime.datetime.utcnow() - last_active).total_seconds() < 300
     except Exception:
         return False
-
-def get_avatar_url(filename):
-    if filename and bucket:
-        try:
-            blob = bucket.blob(f"avatars/{filename}")
-            if blob.exists():
-                return blob.generate_signed_url(expiration=datetime.timedelta(hours=2))
-        except Exception as e:
-            print(f"Error fetching storage avatar URL: {e}", file=sys.stderr)
-            return None
-    return None
 
 # ─── Games Data Layer (Realtime Database) ────────────────────────
 def create_game(title, html_code, creator_id, creator_username):
@@ -262,6 +237,50 @@ def delete_game_by_id(game_id):
     except Exception as e:
         print(f"Error deleting arcade game row: {e}", file=sys.stderr)
 
+# ─── Chat Data Layer ──────────────────────────────────────────────
+def send_chat_message(sender_id, sender_username, sender_avatar, message):
+    try:
+        now = datetime.datetime.utcnow().isoformat()
+        msg_id = str(uuid.uuid4().hex[:12])
+        msg_payload = {
+            "sender_id": str(sender_id),
+            "sender_username": sender_username,
+            "sender_avatar": sender_avatar or "",
+            "message": message.strip(),
+            "timestamp": now,
+        }
+        db.reference(f"chat_messages/{msg_id}").set(msg_payload)
+        msg_payload["id"] = msg_id
+        return msg_payload
+    except Exception as e:
+        print(f"Error sending chat message: {e}", file=sys.stderr)
+        return None
+
+def get_recent_chat_messages(limit=100):
+    try:
+        ref = db.reference("chat_messages")
+        raw = ref.order_by_child("timestamp").limit_to_last(limit).get()
+        if not raw:
+            return []
+        messages = []
+        for mid, mdata in raw.items():
+            if isinstance(mdata, dict):
+                mdata["id"] = str(mid)
+                messages.append(mdata)
+        messages.sort(key=lambda x: x.get("timestamp", ""))
+        return messages
+    except Exception as e:
+        print(f"Error fetching chat messages: {e}", file=sys.stderr)
+        return []
+
+def delete_chat_message_by_id(message_id):
+    try:
+        db.reference(f"chat_messages/{message_id}").delete()
+        return True
+    except Exception as e:
+        print(f"Error deleting chat message: {e}", file=sys.stderr)
+        return False
+
 @app.before_request
 def update_last_active():
     if "user_id" in session:
@@ -270,37 +289,35 @@ def update_last_active():
 
 @app.context_processor
 def utility_processor():
-    return dict(is_online=is_online, get_avatar_url=get_avatar_url)
+    return dict(is_online=is_online)
 
 # ─── SVG Icons ───────────────────────────────────────────────────
 ICONS = {
     "home": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
     "users": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    "chat": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     "user": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
     "settings": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
     "logout": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
     "lock": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
-    "key": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>',
-    "camera": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+    "image": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
     "upload": '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
     "edit": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>',
     "trash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
     "calendar": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>',
     "hash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
-    "shield": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
     "alert": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
     "x": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     "check": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     "arrow-left": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     "chevron-right": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
     "sparkle": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>',
-    "bar-chart": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
-    "image": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
     "at-sign": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
     "text": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>',
     "circle-dot": '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="12"/></svg>',
     "menu": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
-    "terminal": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
+    "terminal": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+    "send": '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
 }
 
 @app.context_processor
@@ -329,13 +346,9 @@ BASE_CSS = r"""
     --accent-subtle: rgba(124, 107, 245, 0.12);
     --accent-glow: rgba(124, 107, 245, 0.25);
     --success: #34d399;
-    --success-subtle: rgba(52, 211, 153, 0.12);
     --error: #f87171;
-    --error-subtle: rgba(248, 113, 113, 0.12);
     --warning: #fbbf24;
-    --warning-subtle: rgba(251, 191, 36, 0.12);
     --info: #60a5fa;
-    --info-subtle: rgba(96, 165, 250, 0.12);
     --radius: 12px;
     --radius-lg: 16px;
     --radius-xl: 24px;
@@ -480,23 +493,9 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .form-textarea { min-height: 90px; resize: vertical; line-height: 1.55; }
 .form-input:focus, .form-textarea:focus { border-color: var(--accent); background: var(--bg-hover); box-shadow: 0 0 0 3px var(--accent-glow); }
 .form-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; }
 .form-footer { text-align: center; margin-top: 24px; font-size: 13.5px; color: var(--text-secondary); }
 .form-footer a { color: var(--accent); font-weight: 600; }
 .form-footer a:hover { text-decoration: underline; color: var(--accent-hover); }
-
-.file-upload { position: relative; border: 2px dashed var(--border); border-radius: var(--radius); padding: 32px; text-align: center; cursor: pointer; background: var(--bg-input); transition: var(--transition); width: 100%; overflow: hidden; }
-.file-upload:hover { border-color: var(--accent); background: rgba(124,107,245,0.04); }
-.file-upload.dragover { border-style: solid; border-color: var(--accent); background: rgba(124,107,245,0.08); }
-.file-upload input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.upload-icon-wrap { width: 44px; height: 44px; border-radius: 10px; background: var(--accent-subtle); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; color: var(--accent); }
-.upload-text { font-size: 13px; font-weight: 650; }
-.upload-hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
-.file-preview { display: none; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius); width: 100%; }
-.file-preview img { width: 44px; height: 44px; border-radius: var(--radius); object-fit: cover; }
-.file-preview .file-name { font-size: 13px; font-weight: 500; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.remove-file { width: 28px; height: 28px; border-radius: 50%; background: rgba(248,113,113,0.12); color: var(--error); display: flex; align-items: center; justify-content: center; transition: var(--transition); }
-.remove-file:hover { background: var(--error); color: white; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; padding: 0 22px; border-radius: var(--radius); font-size: 13.5px; font-weight: 650; transition: all var(--transition); white-space: nowrap; max-width: 100%; }
 .btn-full { width: 100%; }
@@ -528,7 +527,7 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .user-card:hover .card-arrow { color: var(--accent); opacity: 1; transform: translateX(2px); }
 
 .profile-card-wrapper { display: flex; justify-content: center; padding-top: 12px; width: 100%; }
-.profile-card { width: 100%; max-width: 580px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); overflow: hidden; box-shadow: 0 16px 64px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.02) inset; }
+.profile-card { width: 100%; max-width: 580px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); overflow: hidden; box-shadow: 0 16px 64px rgba(0,0,0,0.35); }
 .profile-body { padding: 28px 32px; position: relative; width: 100%; }
 .profile-avatar-wrap { margin-top: 0; margin-bottom: 20px; display: flex; align-items: flex-end; gap: 20px; }
 .profile-avatar, .profile-avatar-ph { width: 96px; height: 96px; border-radius: 50%; border: 3px solid var(--border); flex-shrink: 0; }
@@ -539,9 +538,7 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .profile-username { font-size: 14px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; margin-top: 4px; }
 .profile-status.online { color: var(--success); }
-.profile-status.online svg { fill: var(--success); }
 .profile-status.offline { color: var(--text-muted); }
-.profile-status.offline svg { fill: var(--text-muted); }
 .profile-id-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 4px 14px; border-radius: 20px; background: var(--bg); border: 1px solid var(--border-subtle); font-size: 12px; font-weight: 700; color: var(--text-muted); }
 .profile-divider { height: 1px; background: var(--border); margin: 20px 0; width: 100%; }
 .bio-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 10px; width: 100%; }
@@ -560,11 +557,9 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .av-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .welcome-banner { background: linear-gradient(135deg, rgba(124,107,245,0.12), rgba(167,139,250,0.05)); border: 1px solid rgba(124,107,245,0.15); border-radius: var(--radius-lg); padding: 32px 36px; margin-bottom: 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; position: relative; overflow: hidden; width: 100%; }
-.welcome-banner::before { content: ''; position: absolute; top: -40%; right: -5%; width: 250px; height: 250px; background: radial-gradient(circle, rgba(124,107,245,0.12), transparent 70%); border-radius: 50%; pointer-events: none; }
-.welcome-text { position: relative; z-index: 1; min-width: 0; }
 .welcome-text h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .welcome-text p { font-size: 14px; color: var(--text-secondary); margin-top: 4px; }
-.welcome-icon { width: 56px; height: 56px; border-radius: 16px; background: var(--accent-subtle); display: flex; align-items: center; justify-content: center; color: var(--accent); flex-shrink: 0; position: relative; z-index: 1; }
+.welcome-icon { width: 56px; height: 56px; border-radius: 16px; background: var(--accent-subtle); display: flex; align-items: center; justify-content: center; color: var(--accent); flex-shrink: 0; }
 
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 20px; transition: var(--transition); }
 .back-link:hover { color: var(--accent); }
@@ -572,6 +567,168 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .bg-glow { position: fixed; width: 400px; height: 400px; border-radius: 50%; filter: blur(140px); opacity: 0.06; pointer-events: none; z-index: -1; }
 .bg-glow.one { top: -100px; left: -100px; background: var(--accent); }
 .bg-glow.two { bottom: -100px; right: -100px; background: #a78bfa; }
+
+/* ─── Chat App Layout Styles ────────────────────────────── */
+.chat-container {
+    width: 100%;
+    max-width: 860px;
+    height: calc(100vh - var(--header-height) - 80px);
+    margin: 0 auto;
+    background: var(--surface);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+}
+.chat-header {
+    padding: 16px 24px;
+    background: rgba(14, 14, 18, 0.7);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+.chat-header h2 {
+    font-size: 16px;
+    font-weight: 750;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+}
+.chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    scroll-behavior: smooth;
+}
+.chat-msg-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    max-width: 85%;
+}
+.chat-msg-row.mine {
+    align-self: flex-end;
+    flex-direction: row-reverse;
+}
+.chat-av, .chat-av-ph {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.chat-av { object-fit: cover; border: 1.5px solid var(--border); }
+.chat-av-ph {
+    background: linear-gradient(135deg, var(--accent), #a78bfa);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: white;
+}
+.chat-bubble-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.chat-msg-row.mine .chat-bubble-wrap {
+    align-items: flex-end;
+}
+.chat-meta {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.chat-meta .uname {
+    font-weight: 650;
+    color: var(--text-secondary);
+}
+.chat-bubble {
+    padding: 12px 16px;
+    border-radius: var(--radius-lg);
+    font-size: 13.5px;
+    line-height: 1.5;
+    background: rgba(30, 30, 38, 0.7);
+    border: 1px solid var(--border);
+    color: var(--text);
+    word-break: break-word;
+    position: relative;
+}
+.chat-msg-row.mine .chat-bubble {
+    background: var(--accent);
+    color: white;
+    border-color: transparent;
+    border-bottom-right-radius: 4px;
+}
+.chat-msg-row:not(.mine) .chat-bubble {
+    border-bottom-left-radius: 4px;
+}
+.chat-delete-btn {
+    opacity: 0;
+    transition: opacity 0.2s;
+    font-size: 11px;
+    color: var(--error);
+    background: transparent;
+    cursor: pointer;
+    margin-top: 2px;
+}
+.chat-msg-row:hover .chat-delete-btn {
+    opacity: 1;
+}
+.chat-input-bar {
+    padding: 16px 20px;
+    background: rgba(14, 14, 18, 0.85);
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-shrink: 0;
+}
+.chat-input {
+    flex: 1;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 16px;
+    font-size: 14px;
+    color: var(--text);
+    outline: none;
+    transition: var(--transition);
+}
+.chat-input:focus {
+    border-color: var(--accent);
+    background: var(--bg-hover);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.chat-send-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: var(--transition);
+    flex-shrink: 0;
+}
+.chat-send-btn:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+}
 
 /* ─── Games Specific Layout Styles ───────────────────────── */
 .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; width: 100%; }
@@ -584,34 +741,22 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
 .code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
 
-/* Progress Bar for Chunk Uploading */
-.progress-container { width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
-.progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease; }
-
-/* Immersive Play Layout Architecture */
 .theater-container {
     position: fixed; inset: 0; background: #070709; z-index: 1000; display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden;
 }
 .theater-top-bar {
-    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; transition: all 0.2s ease;
+    height: 48px; background: #0c0c10; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0;
 }
-.theater-container.is-fullscreen .theater-top-bar {
-    display: none !important;
-}
-.theater-title { font-size: 14px; font-weight: 700; color: #ececef; letter-spacing: -0.1px; }
+.theater-container.is-fullscreen .theater-top-bar { display: none !important; }
+.theater-title { font-size: 14px; font-weight: 700; color: #ececef; }
 .theater-actions { display: flex; align-items: center; gap: 8px; }
 .theater-btn {
     background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: #a0a0ab; border-radius: 6px; padding: 6px 14px; font-size: 12px; font-weight: 600; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px;
 }
 .theater-btn:hover { background: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.15); }
-.theater-viewport {
-    flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: #070709; position: relative; width: 100%; height: 100%;
-}
-.theater-frame {
-    width: 100%; height: 100%; border: none; background: transparent; display: block; margin: 0 auto;
-}
+.theater-viewport { flex: 1; display: flex; align-items: center; justify-content: center; background: #070709; position: relative; width: 100%; height: 100%; }
+.theater-frame { width: 100%; height: 100%; border: none; background: transparent; display: block; margin: 0 auto; }
 
-/* Glassmorphism Global Game Launcher Overlay */
 .game-loading-overlay {
     position: fixed; inset: 0; background: rgba(7, 7, 9, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
     z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
@@ -623,7 +768,6 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Responsive & Height Correction */
 @media (max-width: 768px) {
     .header-brand { display: none; }
     .header-toggle-btn {
@@ -637,8 +781,7 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
     }
     body.sidebar-open .sidebar { transform: translateX(0); }
     .page, .page-auth { margin-left: 0; padding: 20px 16px 40px; min-height: calc(100vh - var(--header-height)); height: auto; width: 100%; overflow-x: hidden; }
-    .form-row { grid-template-columns: 1fr; }
-    .welcome-banner { flex-direction: column; text-align: center; padding: 24px 20px; }
+    .chat-container { height: calc(100vh - var(--header-height) - 40px); }
     .users-grid { grid-template-columns: 1fr; }
     .profile-body { padding: 24px 20px; }
     .panel { padding: 20px 16px; }
@@ -695,8 +838,9 @@ HEADER_LOGGED_IN = """
     </button>
     <div class="header-right">
         <a href="{{ url_for('profile') }}" class="header-user">
-            {% if user.avatar_filename %}
-                <img src="{{ get_avatar_url(user.avatar_filename) }}" alt="" loading="eager">
+            {% if user.avatar_url %}
+                <img src="{{ user.avatar_url }}" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                <div class="ph-avatar" style="display:none;">{{ user.username[0]|upper }}</div>
             {% else %}
                 <div class="ph-avatar">{{ user.username[0]|upper }}</div>
             {% endif %}
@@ -720,6 +864,9 @@ SIDEBAR_TPL = """
 <nav class="sidebar" id="appSidebar">
     <a href="{{ url_for('home') }}" class="sidebar-item {{ 'active' if active_page == 'home' }}">
         """ + ICONS["home"] + """ Home
+    </a>
+    <a href="{{ url_for('chat_page') }}" class="sidebar-item {{ 'active' if active_page == 'chat' }}">
+        """ + ICONS["chat"] + """ Chat
     </a>
     <a href="{{ url_for('users_page') }}" class="sidebar-item {{ 'active' if active_page == 'users' }}">
         """ + ICONS["users"] + """ Users
@@ -774,34 +921,6 @@ setTimeout(() => {
 </html>
 """
 
-FILE_UPLOAD_JS = """
-<script>
-const fileInput = document.getElementById('avatar-input');
-const uploadArea = document.getElementById('file-upload-area');
-const preview = document.getElementById('file-preview');
-const previewImg = document.getElementById('preview-img');
-const fileName = document.getElementById('file-name');
-const removeBtn = document.getElementById('remove-file');
-if (fileInput) {
-    fileInput.addEventListener('change', handleFile);
-    ['dragenter','dragover'].forEach(e =>
-        uploadArea.addEventListener(e, ev => { ev.preventDefault(); uploadArea.classList.add('dragover'); }));
-    ['dragleave','drop'].forEach(e =>
-        uploadArea.addEventListener(e, ev => { ev.preventDefault(); uploadArea.classList.remove('dragover'); }));
-}
-function handleFile() {
-    const file = fileInput.files[0];
-    if (file) {
-        if (!file.name.toLowerCase().endsWith('.png')) { alert('Only PNG files are allowed.'); fileInput.value=''; return; }
-        const reader = new FileReader();
-        reader.onload = e => { previewImg.src=e.target.result; fileName.textContent=file.name; preview.style.display='flex'; uploadArea.style.display='none'; };
-        reader.readAsDataURL(file);
-    }
-}
-if (removeBtn) removeBtn.addEventListener('click', () => { fileInput.value=''; preview.style.display='none'; uploadArea.style.display='block'; });
-</script>
-"""
-
 # ─── Page Templates ───────────────────────────────────────────────
 SIGNUP_TEMPLATE = (
     LAYOUT_HEAD + HEADER_GUEST + FLASH_HTML + """
@@ -812,7 +931,7 @@ SIGNUP_TEMPLATE = (
             <h1>Create Account</h1>
             <p>Sign up to get started</p>
         </div>
-        <form method="POST" enctype="multipart/form-data">
+        <form method="POST">
             <div class="form-group">
                 <label>""" + ICONS["user"] + """ Username</label>
                 <input class="form-input" type="text" name="username" placeholder="Choose a username" required
@@ -823,25 +942,16 @@ SIGNUP_TEMPLATE = (
                 <input class="form-input" type="password" name="password" placeholder="At least 6 characters" required>
             </div>
             <div class="form-group">
-                <label>""" + ICONS["camera"] + """ Profile Picture <span style="color:var(--text-muted); font-weight:400;">(PNG, max 5 MB)</span></label>
-                <div class="file-upload" id="file-upload-area">
-                    <input type="file" name="avatar" id="avatar-input" accept=".png,image/png">
-                    <div class="upload-icon-wrap">""" + ICONS["upload"] + """</div>
-                    <div class="upload-text">Click or drag to upload</div>
-                    <div class="upload-hint">Optional — you can add one later</div>
-                </div>
-                <div class="file-preview" id="file-preview">
-                    <img id="preview-img" src="" alt="">
-                    <span class="file-name" id="file-name"></span>
-                    <button type="button" class="remove-file" id="remove-file">""" + ICONS["x"] + """</button>
-                </div>
+                <label>""" + ICONS["image"] + """ Profile Picture URL <span style="color:var(--text-muted); font-weight:400;">(Optional)</span></label>
+                <input class="form-input" type="url" name="avatar_url" placeholder="https://example.com/image.png"
+                       value="{{ request.form.get('avatar_url', '') }}">
             </div>
             <button type="submit" class="btn btn-primary btn-full">Create Account</button>
             <div class="form-footer">Already have an account? <a href="{{ url_for('login') }}">Log in</a></div>
         </form>
     </div>
 </div>
-""" + FILE_UPLOAD_JS + LAYOUT_END
+""" + LAYOUT_END
 )
 
 LOGIN_TEMPLATE = (
@@ -885,6 +995,155 @@ HOME_TEMPLATE = (
 """ + LAYOUT_END
 )
 
+CHAT_TEMPLATE = (
+    LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
+<div class="page" style="padding-bottom: 20px;">
+    <div class="chat-container">
+        <div class="chat-header">
+            <h2>""" + ICONS["chat"] + """ Community Chat</h2>
+            <span style="font-size: 12px; color: var(--text-muted);">🟢 Live Sync</span>
+        </div>
+        
+        <div class="chat-messages" id="chatMessages">
+            <div style="text-align:center; padding: 40px; color: var(--text-muted); font-size: 13px;">
+                Loading live chat messages...
+            </div>
+        </div>
+
+        <form class="chat-input-bar" id="chatForm" onsubmit="handleChatSubmit(event)">
+            <input type="text" id="chatInput" class="chat-input" placeholder="Type a message..." maxlength="500" autocomplete="off" required>
+            <button type="submit" class="chat-send-btn" id="chatSendBtn" title="Send Message">
+                """ + ICONS["send"] + """
+            </button>
+        </form>
+    </div>
+</div>
+
+<script>
+const currentUserId = "{{ user.id }}";
+let isFirstLoad = true;
+
+function formatTimestamp(isoStr) {
+    if (!isoStr) return "";
+    try {
+        const d = new Date(isoStr);
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch(e) {
+        return "";
+    }
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+async function fetchMessages() {
+    try {
+        const res = await fetch('/api/chat/messages');
+        if (!res.ok) return;
+        const messages = await res.json();
+        
+        const container = document.getElementById('chatMessages');
+        const shouldScroll = isFirstLoad || (container.scrollHeight - container.scrollTop <= container.clientHeight + 100);
+        
+        if (messages.length === 0) {
+            container.innerHTML = '<div style="text-align:center; padding:40px; color:var(--text-muted); font-size:13px;">No messages yet. Start the conversation!</div>';
+            return;
+        }
+
+        let html = '';
+        messages.forEach(msg => {
+            const isMine = String(msg.sender_id) === String(currentUserId);
+            const timeStr = formatTimestamp(msg.timestamp);
+            
+            const avatarHtml = msg.sender_avatar 
+                ? `<img src="${escapeHtml(msg.sender_avatar)}" class="chat-av" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><div class="chat-av-ph" style="display:none;">${msg.sender_username.charAt(0).toUpperCase()}</div>`
+                : `<div class="chat-av-ph">${msg.sender_username.charAt(0).toUpperCase()}</div>`;
+
+            const deleteBtn = isMine 
+                ? `<button class="chat-delete-btn" onclick="deleteMessage('${msg.id}')">Delete</button>`
+                : '';
+
+            html += `
+                <div class="chat-msg-row ${isMine ? 'mine' : ''}">
+                    ${avatarHtml}
+                    <div class="chat-bubble-wrap">
+                        <div class="chat-meta">
+                            <span class="uname">@${escapeHtml(msg.sender_username)}</span>
+                            <span>${timeStr}</span>
+                        </div>
+                        <div class="chat-bubble">
+                            ${escapeHtml(msg.message)}
+                        </div>
+                        ${deleteBtn}
+                    </div>
+                </div>
+            `;
+        });
+
+        container.innerHTML = html;
+
+        if (shouldScroll) {
+            container.scrollTop = container.scrollHeight;
+        }
+        isFirstLoad = false;
+    } catch (e) {
+        console.error("Chat sync error", e);
+    }
+}
+
+async function handleChatSubmit(e) {
+    e.preventDefault();
+    const input = document.getElementById('chatInput');
+    const btn = document.getElementById('chatSendBtn');
+    const msg = input.value.trim();
+    if (!msg) return;
+
+    input.disabled = true;
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/chat/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: msg })
+        });
+        if (res.ok) {
+            input.value = '';
+            await fetchMessages();
+            const container = document.getElementById('chatMessages');
+            container.scrollTop = container.scrollHeight;
+        }
+    } catch(err) {
+        alert("Failed to send message.");
+    } finally {
+        input.disabled = false;
+        btn.disabled = false;
+        input.focus();
+    }
+}
+
+async function deleteMessage(msgId) {
+    if (!confirm("Delete this message?")) return;
+    try {
+        const res = await fetch(`/api/chat/delete/${msgId}`, { method: 'POST' });
+        if (res.ok) {
+            fetchMessages();
+        }
+    } catch(e) {
+        alert("Error deleting message");
+    }
+}
+
+// Polling interval for live sync
+fetchMessages();
+setInterval(fetchMessages, 3000);
+</script>
+""" + LAYOUT_END
+)
+
 PROFILE_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
@@ -895,8 +1154,9 @@ PROFILE_TEMPLATE = (
         <div class="profile-card">
             <div class="profile-body">
                 <div class="profile-avatar-wrap">
-                    {% if user.avatar_filename %}
-                        <img src="{{ get_avatar_url(user.avatar_filename) }}" class="profile-avatar" alt="">
+                    {% if user.avatar_url %}
+                        <img src="{{ user.avatar_url }}" class="profile-avatar" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                        <div class="profile-avatar-ph" style="display:none;">{{ user.username[0]|upper }}</div>
                     {% else %}
                         <div class="profile-avatar-ph">{{ user.username[0]|upper }}</div>
                     {% endif %}
@@ -912,7 +1172,7 @@ PROFILE_TEMPLATE = (
                     <div class="profile-status offline">""" + ICONS["circle-dot"] + """ Offline</div>
                 {% endif %}
                 <div class="profile-divider"></div>
-                <div class="sidebar-item" class="bio-header">
+                <div class="bio-header">
                     <span class="bio-label">About Me</span>
                     <button type="button" class="bio-edit-btn" onclick="toggleBioEdit()">""" + ICONS["edit"] + """ Edit</button>
                 </div>
@@ -964,8 +1224,9 @@ USER_PROFILE_TEMPLATE = (
         <div class="profile-card">
             <div class="profile-body">
                 <div class="profile-avatar-wrap">
-                    {% if viewed_user.avatar_filename %}
-                        <img src="{{ get_avatar_url(viewed_user.avatar_filename) }}" class="profile-avatar" alt="">
+                    {% if viewed_user.avatar_url %}
+                        <img src="{{ viewed_user.avatar_url }}" class="profile-avatar" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                        <div class="profile-avatar-ph" style="display:none;">{{ viewed_user.username[0]|upper }}</div>
                     {% else %}
                         <div class="profile-avatar-ph">{{ viewed_user.username[0]|upper }}</div>
                     {% endif %}
@@ -1040,36 +1301,30 @@ SETTINGS_TEMPLATE = (
 <div class="page">
     <div class="page-header" style="margin-bottom: 24px;">
         <h1 style="font-size:24px; font-weight:800;">""" + ICONS["settings"] + """ Account Settings</h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Manage your profile picture and customize your bio</p>
+        <p style="color:var(--text-secondary); font-size:14px;">Manage your profile image and customize your bio</p>
     </div>
     <div class="panel" style="max-width: 900px; margin: 0 auto;">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 40px; width: 100%;">
             <div style="min-width: 0; width: 100%;">
-                <div class="panel-title" style="margin-bottom: 16px;">""" + ICONS["camera"] + """ Profile Picture</div>
+                <div class="panel-title" style="margin-bottom: 16px;">""" + ICONS["image"] + """ Profile Picture (Image URL)</div>
                 <div class="settings-avatar-row" style="margin-bottom: 24px;">
-                    {% if user.avatar_filename %}
-                        <img src="{{ get_avatar_url(user.avatar_filename) }}" class="settings-av" alt="">
+                    {% if user.avatar_url %}
+                        <img src="{{ user.avatar_url }}" class="settings-av" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                        <div class="settings-av-ph" style="display:none;">{{ user.username[0]|upper }}</div>
                     {% else %}
                         <div class="settings-av-ph">{{ user.username[0]|upper }}</div>
                     {% endif %}
                     <div class="settings-av-info">
                         <div class="av-name" style="font-size: 16px; font-weight: 750;">{{ user.username }}</div>
-                        <div class="av-hint" style="font-size: 12px; color: var(--text-muted);">PNG format, max 5 MB</div>
+                        <div class="av-hint" style="font-size: 12px; color: var(--text-muted);">Paste any direct image link</div>
                     </div>
                 </div>
-                <form method="POST" action="{{ url_for('update_avatar') }}" enctype="multipart/form-data" style="margin-bottom: 32px; width: 100%;">
-                    <div class="file-upload" id="file-upload-area" style="padding: 24px 16px;">
-                        <input type="file" name="avatar" id="avatar-input" accept=".png,image/png" required>
-                        <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
-                        <div class="upload-text" style="font-size: 12.5px;">Upload new photo</div>
-                        <div class="upload-hint" style="font-size: 10.5px;">Click or drag PNG file</div>
+                <form method="POST" action="{{ url_for('update_avatar') }}" style="margin-bottom: 32px; width: 100%;">
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label style="font-size: 12.5px;">Image URL</label>
+                        <input class="form-input" type="url" name="avatar_url" placeholder="https://example.com/photo.png" value="{{ user.avatar_url or '' }}" required>
                     </div>
-                    <div class="file-preview" id="file-preview" style="margin-top: 10px; padding: 8px 12px;">
-                        <img id="preview-img" src="" alt="" style="width: 36px; height: 36px;">
-                        <span class="file-name" id="file-name" style="font-size: 12px;"></span>
-                        <button type="button" class="remove-file" id="remove-file" style="width: 24px; height: 24px;">""" + ICONS["x"] + """</button>
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-full" style="margin-top:12px; height: 38px;">Save Profile Picture</button>
+                    <button type="submit" class="btn btn-primary btn-full" style="height: 38px;">Save Profile Image URL</button>
                 </form>
             </div>
             <div style="min-width: 0; width: 100%;">
@@ -1088,7 +1343,7 @@ SETTINGS_TEMPLATE = (
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; width: 100%;">
             <div style="min-width: 0; flex: 1;">
                 <div style="font-size:14px; font-weight:700; color:var(--error); display:flex; align-items:center; gap:6px;">""" + ICONS["alert"] + """ Danger Zone</div>
-                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Permanently delete your account and all associated uploads.</p>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Permanently delete your account and profile data.</p>
             </div>
             <form method="POST" action="{{ url_for('delete_account') }}"
                   onsubmit="return confirm('Are you sure you want to delete your account? This cannot be undone.');">
@@ -1097,7 +1352,7 @@ SETTINGS_TEMPLATE = (
         </div>
     </div>
 </div>
-""" + FILE_UPLOAD_JS + LAYOUT_END
+""" + LAYOUT_END
 )
 
 USERS_TEMPLATE = (
@@ -1110,10 +1365,11 @@ USERS_TEMPLATE = (
     {% if users %}
     <div class="users-grid">
         {% for u in users %}
-        <div class="user-card {% if u.id == user.id %}user-card-you{% endif %}" onclick="window.location.href='{{ url_for('view_user', user_id=u.id) }}'">
+        <div class="user-card" onclick="window.location.href='{{ url_for('view_user', user_id=u.id) }}'">
             <div style="position: relative; flex-shrink: 0; width: 64px; height: 64px;">
-                {% if u.avatar_filename %}
-                    <img src="{{ get_avatar_url(u.avatar_filename) }}" class="avatar" style="width: 100%; height: 100%; margin: 0;" alt="" loading="lazy">
+                {% if u.avatar_url %}
+                    <img src="{{ u.avatar_url }}" class="avatar" style="width: 100%; height: 100%; margin: 0;" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <div class="avatar-ph" style="display:none; width: 100%; height: 100%; margin: 0;">{{ u.username[0]|upper }}</div>
                 {% else %}
                     <div class="avatar-ph" style="width: 100%; height: 100%; margin: 0;">{{ u.username[0]|upper }}</div>
                 {% endif %}
@@ -1122,7 +1378,7 @@ USERS_TEMPLATE = (
             <div class="user-details">
                 <div class="user-name">
                     {{ u.username }}
-                    {% if u.id == user.id %}<span class="you-badge" style="margin-left: 6px;">You</span>{% endif %}
+                    {% if u.id == user.id %}<span class="you-badge" style="margin-left: 6px; font-size: 11px; padding: 2px 6px; background: var(--accent-subtle); color: var(--accent); border-radius: 4px;">You</span>{% endif %}
                 </div>
                 <div class="user-id">""" + ICONS["hash"] + """ ID #{{ u.id }}</div>
             </div>
@@ -1141,7 +1397,6 @@ USERS_TEMPLATE = (
 """ + LAYOUT_END
 )
 
-# ─── Games Templates ──────────────────────────────────────────
 GAMES_TEMPLATE = (
     LAYOUT_HEAD + HEADER_LOGGED_IN + SIDEBAR_TPL + FLASH_HTML + """
 <div class="page">
@@ -1167,7 +1422,7 @@ GAMES_TEMPLATE = (
                 <a href="{{ url_for('play_game', game_id=g.id) }}" class="btn btn-secondary" onclick="showGameLoadingScreen()" style="flex:1; height:36px; font-size:12.5px;">Play Game</a>
                 {% if g.creator_id|string == user.id|string %}
                     <a href="{{ url_for('edit_game_page', game_id=g.id) }}" class="btn btn-secondary" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["edit"] + """</a>
-                    <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanent?');">
+                    <form method="POST" action="{{ url_for('delete_game', game_id=g.id) }}" onsubmit="return confirm('Delete this game permanently?');">
                         <button type="submit" class="btn btn-danger" style="width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;">""" + ICONS["trash"] + """</button>
                     </form>
                 {% endif %}
@@ -1205,22 +1460,16 @@ CREATE_GAME_TEMPLATE = (
             </div>
 
             <div class="form-group">
-                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Increments/Chunk Streaming mode active)</span></label>
-                <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 8px;">
-                    <input type="file" id="game-file-input" accept=".html,.htm">
-                    <div class="upload-icon-wrap" style="width: 38px; height: 38px; margin-bottom: 8px;">""" + ICONS["upload"] + """</div>
-                    <div class="upload-text" style="font-size: 12.5px;" id="uploadStatusText">Choose or drag an HTML file</div>
-                    <div class="upload-hint" style="font-size: 10.5px;">Splits file into chunks to bypass serverless limits</div>
-                </div>
-                <div class="progress-container" id="progressContainer">
-                    <div class="progress-bar" id="progressBar"></div>
+                <label>Upload HTML Game File</label>
+                <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 8px; border: 2px dashed var(--border); border-radius: var(--radius); text-align: center; cursor: pointer;">
+                    <input type="file" id="game-file-input" accept=".html,.htm" style="display:none;">
+                    <div style="font-size: 13px; font-weight: 650;" id="uploadStatusText">Click to choose or drag an HTML file</div>
                 </div>
             </div>
 
             <div class="form-group">
-                <label>HTML / JS Source Document <span style="color:var(--text-muted); font-weight:400;">(Manual code entry under 2MB)</span></label>
+                <label>HTML / JS Source Document</label>
                 <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->">{{ game.html_code if is_edit else '' }}</textarea>
-                <div class="form-hint">Make sure all style setups, layout dimensions, and internal scripting triggers run entirely client-side.</div>
             </div>
             <button type="submit" id="submitBtn" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
         </form>
@@ -1233,75 +1482,21 @@ document.addEventListener("DOMContentLoaded", function() {
     const gameUploadArea = document.getElementById('game-upload-area');
     const gameCodeArea = document.getElementById('gameCodeArea');
     const gameTitleInput = document.getElementById('gameTitleInput');
-    const uploadIdInput = document.getElementById('uploadIdInput');
-    const uploadStatusText = document.getElementById('uploadStatusText');
-    const progressContainer = document.getElementById('progressContainer');
-    const progressBar = document.getElementById('progressBar');
-    const submitBtn = document.getElementById('submitBtn');
-
-    const CHUNK_SIZE = 1.5 * 1024 * 1024;
 
     if (gameFileInput && gameUploadArea) {
-        ['dragenter','dragover'].forEach(e =>
-            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.add('dragover'); }));
-        ['dragleave','drop'].forEach(e =>
-            gameUploadArea.addEventListener(e, ev => { ev.preventDefault(); gameUploadArea.classList.remove('dragover'); }));
-
+        gameUploadArea.addEventListener('click', () => gameFileInput.click());
         gameFileInput.addEventListener('change', async function() {
             const file = gameFileInput.files[0];
             if (!file) return;
-
-            const ext = file.name.split('.').pop().toLowerCase();
-            if (ext !== 'html' && ext !== 'htm') {
-                alert('Only standalone HTML files are valid.');
-                gameFileInput.value = '';
-                return;
-            }
 
             if (!gameTitleInput.value.trim()) {
                 const cleanName = file.name.replace(/\.[^/.]+$/, "");
                 gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
             }
 
-            const uploadId = "upload_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
-            uploadIdInput.value = uploadId;
-
-            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
-            uploadStatusText.textContent = `Streaming file in ${totalChunks} chunks...`;
-            progressContainer.style.display = 'block';
-            submitBtn.disabled = true;
-
-            for (let i = 0; i < totalChunks; i++) {
-                const start = i * CHUNK_SIZE;
-                const end = Math.min(file.size, start + CHUNK_SIZE);
-                const blobSlice = file.slice(start, end);
-                const chunkText = await blobSlice.text();
-
-                const response = await fetch('/games/upload-chunk', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        upload_id: uploadId,
-                        chunk_index: i,
-                        total_chunks: totalChunks,
-                        chunk_data: chunkText
-                    })
-                });
-
-                if (!response.ok) {
-                    alert('Chunk streaming failed. Please try again.');
-                    submitBtn.disabled = false;
-                    progressContainer.style.display = 'none';
-                    return;
-                }
-
-                const pct = Math.round(((i + 1) / totalChunks) * 100);
-                progressBar.style.width = pct + '%';
-            }
-
-            uploadStatusText.textContent = `Upload complete! Ready to deploy.`;
-            submitBtn.disabled = false;
-            gameCodeArea.value = ''; 
+            const text = await file.text();
+            gameCodeArea.value = text;
+            document.getElementById('uploadStatusText').textContent = `Loaded: ${file.name}`;
         });
     }
 });
@@ -1309,7 +1504,6 @@ document.addEventListener("DOMContentLoaded", function() {
 """ + LAYOUT_END
 )
 
-# ─── Immersive Full-Screen Play Template ──────────────────────────
 PLAY_GAME_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1345,8 +1539,6 @@ function toggleTheaterFullscreen() {
     if (!document.fullscreenElement) {
         if (container.requestFullscreen) {
             container.requestFullscreen();
-        } else if (container.webkitRequestFullscreen) {
-            container.webkitRequestFullscreen();
         }
     } else {
         if (document.exitFullscreen) {
@@ -1354,19 +1546,6 @@ function toggleTheaterFullscreen() {
         }
     }
 }
-
-document.addEventListener('fullscreenchange', handleFullscreenChange);
-document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-
-function handleFullscreenChange() {
-    const container = document.getElementById('theaterContainer');
-    if (document.fullscreenElement || document.webkitFullscreenElement) {
-        container.classList.add('is-fullscreen');
-    } else {
-        container.classList.remove('is-fullscreen');
-    }
-}
-
 function exitTheater() {
     if (document.fullscreenElement) {
         document.exitFullscreen();
@@ -1393,48 +1572,33 @@ def signup():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        avatar_url = request.form.get("avatar_url", "").strip()
 
         if not username or not password:
-            flash("All fields are required.", "error")
-            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
+            flash("Username and password are required.", "error")
+            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up")
 
         if len(username) < 3 or len(username) > 20:
             flash("Username must be 3–20 characters.", "error")
-            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
+            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up")
 
         if len(password) < 6:
             flash("Password must be at least 6 characters.", "error")
-            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
+            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up")
 
         if get_user_by_username(username):
             flash("Username already taken.", "error")
-            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
+            return render_template_string(SIGNUP_TEMPLATE, title="Sign Up")
 
-        avatar_filename = None
-        avatar = request.files.get("avatar")
-        if avatar and avatar.filename:
-            if not allowed_file(avatar.filename):
-                flash("Only PNG files are allowed.", "error")
-                return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
-            ext = avatar.filename.rsplit(".", 1)[1].lower()
-            avatar_filename = f"{uuid.uuid4().hex}.{ext}"
-            
-            if bucket:
-                try:
-                    blob = bucket.blob(f"avatars/{avatar_filename}")
-                    blob.upload_from_string(avatar.read(), content_type="image/png")
-                except Exception as e:
-                    print(f"Error uploading avatar: {e}", file=sys.stderr)
-
-        new_user = create_user(username, hash_password(password), avatar_filename, "")
+        new_user = create_user(username, hash_password(password), avatar_url, "")
         if new_user:
             session["user_id"] = new_user["id"]
             flash("Account created successfully!", "success")
             return redirect(url_for("home"))
         else:
-            flash("Database collection error.", "error")
+            flash("Database error creating user.", "error")
 
-    return render_template_string(SIGNUP_TEMPLATE, title="Sign Up", user=None)
+    return render_template_string(SIGNUP_TEMPLATE, title="Sign Up")
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -1452,7 +1616,7 @@ def login():
         else:
             flash("Invalid username or password.", "error")
 
-    return render_template_string(LOGIN_TEMPLATE, title="Log In", user=None)
+    return render_template_string(LOGIN_TEMPLATE, title="Log In")
 
 @app.route("/logout")
 def logout():
@@ -1466,6 +1630,57 @@ def home():
     user = get_current_user()
     return render_template_string(HOME_TEMPLATE, title="Home", user=user, active_page="home")
 
+# ─── Chat App Routes ──────────────────────────────────────────────
+@app.route("/chat")
+@login_required
+def chat_page():
+    user = get_current_user()
+    return render_template_string(CHAT_TEMPLATE, title="Chat", user=user, active_page="chat")
+
+@app.route("/api/chat/messages")
+@login_required
+def api_chat_messages():
+    messages = get_recent_chat_messages(100)
+    return jsonify(messages)
+
+@app.route("/api/chat/send", methods=["POST"])
+@login_required
+def api_chat_send():
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    message = data.get("message", "").strip()
+
+    if not message:
+        return jsonify({"error": "Message cannot be empty."}), 400
+
+    if len(message) > 500:
+        message = message[:500]
+
+    msg = send_chat_message(
+        sender_id=user["id"],
+        sender_username=user["username"],
+        sender_avatar=user.get("avatar_url", ""),
+        message=message
+    )
+    if msg:
+        return jsonify({"status": "success", "message": msg})
+    return jsonify({"error": "Failed to send message."}), 500
+
+@app.route("/api/chat/delete/<message_id>", methods=["POST"])
+@login_required
+def api_chat_delete(message_id):
+    user = get_current_user()
+    raw = db.reference(f"chat_messages/{message_id}").get()
+    if not raw or not isinstance(raw, dict):
+        return jsonify({"error": "Message not found"}), 404
+
+    if str(raw.get("sender_id")) != str(user["id"]):
+        return jsonify({"error": "Unauthorized"}), 403
+
+    delete_chat_message_by_id(message_id)
+    return jsonify({"status": "success"})
+
+# ─── Profile & User Routes ────────────────────────────────────────
 @app.route("/profile")
 @login_required
 def profile():
@@ -1482,24 +1697,44 @@ def view_user(user_id):
         return redirect(url_for("users_page"))
     return render_template_string(USER_PROFILE_TEMPLATE, title=viewed_user["username"], user=user, viewed_user=viewed_user, active_page="users")
 
-# ─── Chunked Upload Stream Handler ──────────────────────────────
-@app.route("/games/upload-chunk", methods=["POST"])
+@app.route("/users")
 @login_required
-def upload_game_chunk():
-    data = request.get_json()
-    upload_id = data.get("upload_id")
-    chunk_index = data.get("chunk_index")
-    total_chunks = data.get("total_chunks")
-    chunk_data = data.get("chunk_data", "")
+def users_page():
+    user = get_current_user()
+    users = get_all_users()
+    return render_template_string(USERS_TEMPLATE, title="Users", user=user, active_page="users", users=users)
 
-    if not upload_id or chunk_index is None or not total_chunks:
-        return jsonify({"status": "error", "message": "Invalid chunk headers"}), 400
+@app.route("/settings")
+@login_required
+def settings():
+    user = get_current_user()
+    return render_template_string(SETTINGS_TEMPLATE, title="Settings", user=user, active_page="settings")
 
-    if upload_id not in GAME_UPLOAD_BUFFERS:
-        GAME_UPLOAD_BUFFERS[upload_id] = [None] * total_chunks
+@app.route("/update-avatar", methods=["POST"])
+@login_required
+def update_avatar():
+    avatar_url = request.form.get("avatar_url", "").strip()
+    update_user_field(session["user_id"], "avatar_url", avatar_url)
+    flash("Profile picture URL updated!", "success")
+    return redirect(url_for("settings"))
 
-    GAME_UPLOAD_BUFFERS[upload_id][chunk_index] = chunk_data
-    return jsonify({"status": "success", "chunk_index": chunk_index})
+@app.route("/update-bio", methods=["POST"])
+@login_required
+def update_bio():
+    bio = request.form.get("bio", "").strip()
+    if len(bio) > 300:
+        bio = bio[:300]
+    update_user_field(session["user_id"], "bio", bio)
+    flash("Bio updated!", "success")
+    return redirect(request.referrer or url_for("settings"))
+
+@app.route("/delete-account", methods=["POST"])
+@login_required
+def delete_account():
+    delete_user_by_id(session["user_id"])
+    session.clear()
+    flash("Account deleted.", "info")
+    return redirect(url_for("login"))
 
 # ─── Games Active Routes ──────────────────────────────────────────
 @app.route("/games")
@@ -1515,13 +1750,7 @@ def create_game_page():
     user = get_current_user()
     if request.method == "POST":
         title = request.form.get("title", "").strip()
-        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
-
-        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
-            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
-            if all(c is not None for c in chunks):
-                html_code = "".join(chunks)
         
         if not title or not html_code:
             flash("Title and HTML source code can't be empty.", "error")
@@ -1551,13 +1780,7 @@ def edit_game_page(game_id):
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
-        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
-
-        if upload_id and upload_id in GAME_UPLOAD_BUFFERS:
-            chunks = GAME_UPLOAD_BUFFERS.pop(upload_id)
-            if all(c is not None for c in chunks):
-                html_code = "".join(chunks)
 
         if not title or not html_code:
             flash("Title and source data can't be empty.", "error")
@@ -1568,7 +1791,7 @@ def edit_game_page(game_id):
             flash("Source updates committed successfully!", "success")
             return redirect(url_for("games_page"))
         else:
-            flash("Failed to push variations to client database.", "error")
+            flash("Failed to push variations to database.", "error")
 
     return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
@@ -1598,81 +1821,6 @@ def delete_game(game_id):
     delete_game_by_id(game_id)
     flash("Game removed from arcade database.", "info")
     return redirect(url_for("games_page"))
-
-@app.route("/settings")
-@login_required
-def settings():
-    user = get_current_user()
-    return render_template_string(SETTINGS_TEMPLATE, title="Settings", user=user, active_page="settings")
-
-@app.route("/update-avatar", methods=["POST"])
-@login_required
-def update_avatar():
-    avatar = request.files.get("avatar")
-    if not avatar or not avatar.filename:
-        flash("No file selected.", "warning")
-        return redirect(url_for("settings"))
-
-    if not allowed_file(avatar.filename):
-        flash("Only PNG files are allowed.", "error")
-        return redirect(url_for("settings"))
-
-    user = get_current_user()
-    if user.get("avatar_filename") and bucket:
-        try:
-            old_blob = bucket.blob(f"avatars/{user['avatar_filename']}")
-            if old_blob.exists():
-                old_blob.delete()
-        except Exception:
-            pass
-
-    ext = avatar.filename.rsplit(".", 1)[1].lower()
-    new_fn = f"{uuid.uuid4().hex}.{ext}"
-    
-    if bucket:
-        try:
-            blob = bucket.blob(f"avatars/{new_fn}")
-            blob.upload_from_string(avatar.read(), content_type="image/png")
-            update_user_field(session["user_id"], "avatar_filename", new_fn)
-            flash("Profile picture updated!", "success")
-        except Exception as e:
-            flash("Failed to upload file asset.", "error")
-            
-    return redirect(url_for("settings"))
-
-@app.route("/update-bio", methods=["POST"])
-@login_required
-def update_bio():
-    bio = request.form.get("bio", "").strip()
-    if len(bio) > 300:
-        bio = bio[:300]
-    update_user_field(session["user_id"], "bio", bio)
-    flash("Bio updated!", "success")
-    return redirect(request.referrer or url_for("settings"))
-
-@app.route("/delete-account", methods=["POST"])
-@login_required
-def delete_account():
-    user = get_current_user()
-    if user.get("avatar_filename") and bucket:
-        try:
-            blob = bucket.blob(f"avatars/{user['avatar_filename']}")
-            if blob.exists():
-                blob.delete()
-        except Exception:
-            pass
-
-    delete_user_by_id(user["id"])
-    session.clear()
-    flash("Account deleted.", "info")
-    return redirect(url_for("login"))
-
-@app.route("/users")
-@login_required
-def users_page():
-    user = get_current_user()
-    users = get_all_users()
-    return render_template_string(USERS_TEMPLATE, title="Users", user=user, active_page="users", users=users)
 
 
 if __name__ == "__main__":
