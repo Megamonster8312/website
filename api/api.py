@@ -181,6 +181,7 @@ def is_online(last_active_str):
 def create_game(title, html_code, creator_id, creator_username):
     try:
         now = datetime.datetime.utcnow().isoformat()
+        game_id = str(uuid.uuid4().hex[:12])
         game_data = {
             "title": title,
             "html_code": html_code,
@@ -188,7 +189,6 @@ def create_game(title, html_code, creator_id, creator_username):
             "creator_username": creator_username,
             "created_at": now,
         }
-        game_id = str(uuid.uuid4().hex[:12])
         db.reference(f"games/{game_id}").set(game_data)
         game_data["id"] = game_id
         return game_data
@@ -207,9 +207,9 @@ def get_all_games():
                 if isinstance(gdata, dict):
                     games.append({
                         "id": str(gid),
-                        "title": gdata.get("title"),
+                        "title": gdata.get("title", "Untitled Game"),
                         "creator_id": gdata.get("creator_id"),
-                        "creator_username": gdata.get("creator_username"),
+                        "creator_username": gdata.get("creator_username", "Unknown"),
                         "created_at": gdata.get("created_at", ""),
                     })
         elif isinstance(games_dict, list):
@@ -217,9 +217,9 @@ def get_all_games():
                 if isinstance(gdata, dict):
                     games.append({
                         "id": str(idx),
-                        "title": gdata.get("title"),
+                        "title": gdata.get("title", "Untitled Game"),
                         "creator_id": gdata.get("creator_id"),
-                        "creator_username": gdata.get("creator_username"),
+                        "creator_username": gdata.get("creator_username", "Unknown"),
                         "created_at": gdata.get("created_at", ""),
                     })
         games.sort(key=lambda x: x.get("created_at", ""), reverse=True)
@@ -526,7 +526,6 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .btn-danger:hover { background: rgba(248,113,113,0.22); }
 .btn-secondary { background: var(--bg-input); color: var(--text-secondary); border: 1px solid var(--border); }
 .btn-secondary:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border-hover); }
-.btn-group { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 
 .panel { background: var(--surface); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; margin-bottom: 24px; box-shadow: 0 8px 32px rgba(0,0,0,0.2); width: 100%; }
 .panel-title { font-size: 15px; font-weight: 750; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; color: var(--text); }
@@ -1475,11 +1474,13 @@ CREATE_GAME_TEMPLATE = (
     </div>
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
-        <form method="POST" id="gameDeployForm" onsubmit="return handleGameSubmit(event)">
-            <input type="hidden" name="upload_id" id="uploadIdInput">
+        <form id="gameDeployForm" onsubmit="handleGameSubmit(event)">
+            <input type="hidden" id="isEditInput" value="{{ 'true' if is_edit else 'false' }}">
+            <input type="hidden" id="gameIdInput" value="{{ game.id if is_edit else '' }}">
+            
             <div class="form-group">
                 <label>Game Title</label>
-                <input class="form-input" type="text" name="title" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
+                <input class="form-input" type="text" id="gameTitleInput" value="{{ game.title if is_edit else '' }}" placeholder="Give your custom game a name" required>
             </div>
 
             <div class="form-group">
@@ -1495,7 +1496,7 @@ CREATE_GAME_TEMPLATE = (
 
             <div class="form-group">
                 <label>HTML / JS Source Document <span style="color:var(--text-muted); font-weight:400;">(Manual text code under 2MB)</span></label>
-                <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->">{{ game.html_code if is_edit else '' }}</textarea>
+                <textarea class="code-textarea" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->">{{ game.html_code if is_edit else '' }}</textarea>
             </div>
             <button type="submit" id="submitBtn" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
         </form>
@@ -1524,63 +1525,98 @@ document.addEventListener("DOMContentLoaded", function() {
                 gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
             }
             uploadStatusText.textContent = `Selected: ${file.name} (${(file.size / (1024*1024)).toFixed(2)} MB)`;
+            document.getElementById('gameCodeArea').value = '';
         });
     }
 });
 
 async function handleGameSubmit(e) {
-    if (!selectedFile) {
-        return true;
-    }
-
     e.preventDefault();
+
+    const title = document.getElementById('gameTitleInput').value.trim();
+    const manualCode = document.getElementById('gameCodeArea').value.trim();
+    const isEdit = document.getElementById('isEditInput').value === 'true';
+    const gameId = document.getElementById('gameIdInput').value;
     const submitBtn = document.getElementById('submitBtn');
     const progressContainer = document.getElementById('progressContainer');
     const progressBar = document.getElementById('progressBar');
     const uploadStatusText = document.getElementById('uploadStatusText');
-    const uploadIdInput = document.getElementById('uploadIdInput');
+
+    if (!title) {
+        alert("Please enter a game title.");
+        return;
+    }
+
+    if (!selectedFile && !manualCode) {
+        alert("Please choose an HTML file or enter source code.");
+        return;
+    }
 
     submitBtn.disabled = true;
-    progressContainer.style.display = 'block';
 
-    const uploadId = "upl_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
-    uploadIdInput.value = uploadId;
+    try {
+        let uploadId = "";
 
-    const totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
+        if (selectedFile) {
+            progressContainer.style.display = 'block';
+            uploadId = "upl_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+            const totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
 
-    for (let i = 0; i < totalChunks; i++) {
-        const start = i * CHUNK_SIZE;
-        const end = Math.min(selectedFile.size, start + CHUNK_SIZE);
-        const blobSlice = selectedFile.slice(start, end);
-        const chunkText = await blobSlice.text();
+            for (let i = 0; i < totalChunks; i++) {
+                const start = i * CHUNK_SIZE;
+                const end = Math.min(selectedFile.size, start + CHUNK_SIZE);
+                const blobSlice = selectedFile.slice(start, end);
+                const chunkText = await blobSlice.text();
 
-        uploadStatusText.textContent = `Uploading chunk ${i + 1} of ${totalChunks}...`;
+                uploadStatusText.textContent = `Uploading chunk ${i + 1} of ${totalChunks}...`;
 
-        const res = await fetch('/api/games/upload-chunk', {
+                const chunkRes = await fetch('/api/games/upload-chunk', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        upload_id: uploadId,
+                        chunk_index: i,
+                        chunk_data: chunkText
+                    })
+                });
+
+                if (!chunkRes.ok) {
+                    alert("Chunk streaming error. Please try again.");
+                    submitBtn.disabled = false;
+                    progressContainer.style.display = 'none';
+                    return;
+                }
+
+                const pct = Math.round(((i + 1) / totalChunks) * 100);
+                progressBar.style.width = pct + '%';
+            }
+        }
+
+        uploadStatusText.textContent = 'Finalizing deployment...';
+
+        const deployEndpoint = isEdit ? `/api/games/edit/${gameId}` : '/api/games/create';
+        const finalRes = await fetch(deployEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+                title: title,
                 upload_id: uploadId,
-                chunk_index: i,
-                total_chunks: totalChunks,
-                chunk_data: chunkText
+                html_code: manualCode
             })
         });
 
-        if (!res.ok) {
-            alert('Upload failed during chunk streaming. Please retry.');
+        const data = await finalRes.json();
+        if (finalRes.ok && data.status === 'success') {
+            window.location.href = '/games';
+        } else {
+            alert(data.error || "Failed to deploy game.");
             submitBtn.disabled = false;
-            progressContainer.style.display = 'none';
-            return false;
         }
-
-        const pct = Math.round(((i + 1) / totalChunks) * 100);
-        progressBar.style.width = pct + '%';
+    } catch(err) {
+        console.error(err);
+        alert("An error occurred while deploying the game.");
+        submitBtn.disabled = false;
     }
-
-    uploadStatusText.textContent = 'Chunks uploaded! Saving configuration...';
-    document.getElementById('gameCodeArea').value = ''; 
-    document.getElementById('gameDeployForm').submit();
 }
 </script>
 """ + LAYOUT_END
@@ -1611,11 +1647,24 @@ PLAY_GAME_TEMPLATE = """
         </div>
     </div>
     <div class="theater-viewport">
-        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay" srcdoc="{{ game.html_code | e }}"></iframe>
+        <iframe class="theater-frame" id="arcadeFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; pointer-lock; autoplay"></iframe>
     </div>
 </div>
 
 <script>
+document.addEventListener("DOMContentLoaded", async function() {
+    try {
+        const res = await fetch("/api/games/code/{{ game.id }}");
+        if (res.ok) {
+            const data = await res.json();
+            const frame = document.getElementById("arcadeFrame");
+            frame.srcdoc = data.html_code || "";
+        }
+    } catch(e) {
+        console.error("Failed to load game markup", e);
+    }
+});
+
 function toggleTheaterFullscreen() {
     const container = document.getElementById('theaterContainer');
     if (!document.fullscreenElement) {
@@ -1843,40 +1892,84 @@ def upload_game_chunk():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-@app.route("/games/new", methods=["GET", "POST"])
+@app.route("/api/games/code/<game_id>")
+@login_required
+def api_get_game_code(game_id):
+    game = get_game_by_id(game_id)
+    if not game:
+        return jsonify({"error": "Game not found"}), 404
+    return jsonify({"title": game.get("title"), "html_code": game.get("html_code", "")})
+
+@app.route("/api/games/create", methods=["POST"])
+@login_required
+def api_create_game():
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    title = data.get("title", "").strip()
+    upload_id = data.get("upload_id", "").strip()
+    html_code = data.get("html_code", "").strip()
+
+    if upload_id:
+        chunks_ref = db.reference(f"upload_chunks/{upload_id}")
+        chunks_raw = chunks_ref.get()
+        if chunks_raw:
+            if isinstance(chunks_raw, list):
+                html_code = "".join([c for c in chunks_raw if c is not None])
+            elif isinstance(chunks_raw, dict):
+                sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
+                html_code = "".join([chunks_raw[k] for k in sorted_indices])
+            chunks_ref.delete()
+
+    if not title or not html_code:
+        return jsonify({"error": "Title and HTML source code cannot be empty."}), 400
+
+    new_game = create_game(title, html_code, user["id"], user["username"])
+    if new_game:
+        return jsonify({"status": "success", "game_id": new_game["id"]})
+    return jsonify({"error": "Failed to create game."}), 500
+
+@app.route("/api/games/edit/<game_id>", methods=["POST"])
+@login_required
+def api_edit_game(game_id):
+    user = get_current_user()
+    game = get_game_by_id(game_id)
+    if not game:
+        return jsonify({"error": "Game not found"}), 404
+
+    if str(game.get("creator_id")) != str(user["id"]):
+        return jsonify({"error": "Unauthorized"}), 403
+
+    data = request.get_json(silent=True) or {}
+    title = data.get("title", "").strip()
+    upload_id = data.get("upload_id", "").strip()
+    html_code = data.get("html_code", "").strip()
+
+    if upload_id:
+        chunks_ref = db.reference(f"upload_chunks/{upload_id}")
+        chunks_raw = chunks_ref.get()
+        if chunks_raw:
+            if isinstance(chunks_raw, list):
+                html_code = "".join([c for c in chunks_raw if c is not None])
+            elif isinstance(chunks_raw, dict):
+                sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
+                html_code = "".join([chunks_raw[k] for k in sorted_indices])
+            chunks_ref.delete()
+
+    if not title or not html_code:
+        return jsonify({"error": "Title and HTML source code cannot be empty."}), 400
+
+    updated = update_game_fields(game_id, {"title": title, "html_code": html_code})
+    if updated:
+        return jsonify({"status": "success"})
+    return jsonify({"error": "Failed to update game."}), 500
+
+@app.route("/games/new")
 @login_required
 def create_game_page():
     user = get_current_user()
-    if request.method == "POST":
-        title = request.form.get("title", "").strip()
-        upload_id = request.form.get("upload_id", "").strip()
-        html_code = request.form.get("html_code", "").strip()
-        
-        if upload_id:
-            chunks_ref = db.reference(f"upload_chunks/{upload_id}")
-            chunks_raw = chunks_ref.get()
-            if chunks_raw:
-                if isinstance(chunks_raw, list):
-                    html_code = "".join([c for c in chunks_raw if c is not None])
-                elif isinstance(chunks_raw, dict):
-                    sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
-                    html_code = "".join([chunks_raw[k] for k in sorted_indices])
-                chunks_ref.delete()
-
-        if not title or not html_code:
-            flash("Title and HTML source code can't be empty.", "error")
-            return redirect(url_for("create_game_page"))
-            
-        new_game = create_game(title, html_code, user["id"], user["username"])
-        if new_game:
-            flash("Game deployed successfully!", "success")
-            return redirect(url_for("games_page"))
-        else:
-            flash("Failed to deploy game. Check server logs.", "error")
-            
     return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, is_edit=False, active_page="games")
 
-@app.route("/games/edit/<game_id>", methods=["GET", "POST"])
+@app.route("/games/edit/<game_id>")
 @login_required
 def edit_game_page(game_id):
     user = get_current_user()
@@ -1885,36 +1978,9 @@ def edit_game_page(game_id):
         flash("Game configuration row not found.", "error")
         return redirect(url_for("games_page"))
 
-    if str(game["creator_id"]) != str(user["id"]):
+    if str(game.get("creator_id")) != str(user["id"]):
         flash("Unauthorized code configuration access.", "error")
         return redirect(url_for("games_page"))
-
-    if request.method == "POST":
-        title = request.form.get("title", "").strip()
-        upload_id = request.form.get("upload_id", "").strip()
-        html_code = request.form.get("html_code", "").strip()
-
-        if upload_id:
-            chunks_ref = db.reference(f"upload_chunks/{upload_id}")
-            chunks_raw = chunks_ref.get()
-            if chunks_raw:
-                if isinstance(chunks_raw, list):
-                    html_code = "".join([c for c in chunks_raw if c is not None])
-                elif isinstance(chunks_raw, dict):
-                    sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
-                    html_code = "".join([chunks_raw[k] for k in sorted_indices])
-                chunks_ref.delete()
-
-        if not title or not html_code:
-            flash("Title and source data can't be empty.", "error")
-            return redirect(url_for('edit_game_page', game_id=game_id))
-
-        updated_game = update_game_fields(game_id, {"title": title, "html_code": html_code})
-        if updated_game:
-            flash("Source updates committed successfully!", "success")
-            return redirect(url_for("games_page"))
-        else:
-            flash("Failed to push variations to database.", "error")
 
     return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
@@ -1926,7 +1992,7 @@ def play_game(game_id):
     if not game:
         flash("Game configuration not found.", "error")
         return redirect(url_for("games_page"))
-    return render_template_string(PLAY_GAME_TEMPLATE, title=game["title"], user=user, game=game, active_page="games")
+    return render_template_string(PLAY_GAME_TEMPLATE, title=game.get("title", "Game"), user=user, game=game, active_page="games")
 
 @app.route("/games/delete/<game_id>", methods=["POST"])
 @login_required
@@ -1937,7 +2003,7 @@ def delete_game(game_id):
         flash("Game not found.", "error")
         return redirect(url_for("games_page"))
         
-    if str(game["creator_id"]) != str(user["id"]):
+    if str(game.get("creator_id")) != str(user["id"]):
         flash("Unauthorized deletion request.", "error")
         return redirect(url_for("games_page"))
         
