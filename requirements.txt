@@ -1,5 +1,5 @@
-Flask>=3.0.0
-firebase-admin>=6.5.0
-google-cloud-firestore>=2.16.0
-Werkzeug>=3.0.0
-requests>=2.31.0
+Flask3.0.0
+firebase-admin6.5.0
+google-cloud-firestore2.16.0
+Werkzeug3.0.0
+requests2.31.0
