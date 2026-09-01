@@ -1,15 +1,25 @@
-import os
-import uuid
-import hashlib
 import datetime
-import sys
 from functools import wraps
+import hashlib
+import json
+import os
+import sys
+import uuid
+import firebase_admin
+from firebase_admin import credentials, firestore, storage
 from flask import (
-    Flask, render_template_string, request, redirect,
-    url_for, session, flash, jsonify, g
+    Flask,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template_string,
+    request,
+    session,
+    url_for,
 )
+from google.cloud.firestore_v1.base_query import FieldFilter
 from werkzeug.utils import secure_filename
-from supabase import create_client, Client
 
 # ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
@@ -18,22 +28,43 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", "premium_purple_glassmorphis
 ALLOWED_AVATAR_EXTENSIONS = {"png"}
 ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 
-# Connect to Supabase
-SUPABASE_URL = os.environ.get("SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+# Connect to Firebase via JSON string (Vercel) or Local File
+FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
+FIREBASE_STORAGE_BUCKET = os.environ.get("FIREBASE_STORAGE_BUCKET", "device-streaming-272daf52.firebasestorage.app")
 
-supabase: Client = None
-if SUPABASE_URL and SUPABASE_KEY:
-    try:
-        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-    except Exception as e:
-        print(f"CRITICAL: Failed to initialize Supabase client: {e}", file=sys.stderr)
-        supabase = None
+db = None
+bucket = None
+
+try:
+    if not firebase_admin._apps:
+        cred = None
+        if FIREBASE_RAW_JSON:
+            cert_dict = json.loads(FIREBASE_RAW_JSON)
+            cred = credentials.Certificate(cert_dict)
+        elif os.path.exists(FIREBASE_CRED_PATH):
+            cred = credentials.Certificate(FIREBASE_CRED_PATH)
+
+        if cred:
+            firebase_admin.initialize_app(cred, {
+                'storageBucket': FIREBASE_STORAGE_BUCKET
+            })
+        else:
+            firebase_admin.initialize_app(options={
+                'storageBucket': FIREBASE_STORAGE_BUCKET
+            })
+
+    db = firestore.client()
+    bucket = storage.bucket()
+except Exception as e:
+    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
+    db = None
+    bucket = None
 
 # In-memory session store for game upload chunk streams
 GAME_UPLOAD_BUFFERS = {}
 
-# ─── Helpers & High-Performance Data Layer ──────────────────────
+# ─── Helpers & Firebase Data Layer ──────────────────────
 def hash_password(password):
     salt = "flaskapp_salt_2024"
     return hashlib.sha256((salt + password).encode()).hexdigest()
@@ -54,33 +85,41 @@ def login_required(f):
     return decorated
 
 def get_current_user():
-    """Memoized per-request user lookup to avoid redundant database roundtrips."""
-    if "user_id" not in session or not supabase:
+    if "user_id" not in session or not db:
         return None
     if not hasattr(g, "current_user"):
         try:
             uid = str(session["user_id"])
-            res = supabase.table("users").select("*").eq("id", uid).execute()
-            g.current_user = res.data[0] if res.data else None
+            doc = db.collection("users").document(uid).get()
+            if doc.exists:
+                user_dict = doc.to_dict()
+                user_dict["id"] = doc.id
+                g.current_user = user_dict
+            else:
+                g.current_user = None
         except Exception as e:
             print(f"Error fetching current user: {e}", file=sys.stderr)
             g.current_user = None
     return g.current_user
 
 def get_user_by_id(user_id):
-    if supabase:
+    if db:
         try:
-            res = supabase.table("users").select("*").eq("id", str(user_id)).execute()
-            return res.data[0] if res.data else None
+            doc = db.collection("users").document(str(user_id)).get()
+            if doc.exists:
+                user_dict = doc.to_dict()
+                user_dict["id"] = doc.id
+                return user_dict
+            return None
         except Exception as e:
             print(f"Error fetching user by ID: {e}", file=sys.stderr)
             return None
     return None
 
 def update_user_field(user_id, field, value):
-    if supabase:
+    if db:
         try:
-            supabase.table("users").update({field: value}).eq("id", str(user_id)).execute()
+            db.collection("users").document(str(user_id)).update({field: value})
             return True
         except Exception as e:
             print(f"Error updating user field: {e}", file=sys.stderr)
@@ -88,43 +127,58 @@ def update_user_field(user_id, field, value):
     return False
 
 def delete_user_by_id(user_id):
-    if supabase:
+    if db:
         try:
-            supabase.table("users").delete().eq("id", str(user_id)).execute()
+            db.collection("users").document(str(user_id)).delete()
         except Exception as e:
             print(f"Error deleting user: {e}", file=sys.stderr)
 
 def create_user(username, password_hash, avatar_filename=None, bio=""):
-    if supabase:
+    if db:
         try:
+            now = datetime.datetime.utcnow().isoformat()
             user_data = {
                 "username": username,
                 "password_hash": password_hash,
                 "avatar_filename": avatar_filename,
-                "bio": ""
+                "bio": bio,
+                "created_at": now,
+                "last_active": now
             }
-            res = supabase.table("users").insert(user_data).execute()
-            return res.data[0] if res.data else None
+            user_id = str(uuid.uuid4().int)[:8]
+            db.collection("users").document(user_id).set(user_data)
+            user_data["id"] = user_id
+            return user_data
         except Exception as e:
             print(f"Error creating user row: {e}", file=sys.stderr)
             return None
     return None
 
 def get_all_users():
-    if supabase:
+    if db:
         try:
-            res = supabase.table("users").select("id, username, avatar_filename, last_active, bio, created_at").order("id").execute()
-            return res.data if res.data else []
+            docs = db.collection("users").stream()
+            users = []
+            for doc in docs:
+                u = doc.to_dict()
+                u["id"] = doc.id
+                users.append(u)
+            users.sort(key=lambda x: str(x.get("id", "")))
+            return users
         except Exception as e:
             print(f"Error fetching all users: {e}", file=sys.stderr)
             return []
     return []
 
 def get_user_by_username(username):
-    if supabase:
+    if db:
         try:
-            res = supabase.table("users").select("*").eq("username", username).execute()
-            return res.data[0] if res.data else None
+            query = db.collection("users").where(filter=FieldFilter("username", "==", username)).limit(1).stream()
+            for doc in query:
+                u = doc.to_dict()
+                u["id"] = doc.id
+                return u
+            return None
         except Exception as e:
             print(f"Error fetching username: {e}", file=sys.stderr)
             return None
@@ -141,69 +195,87 @@ def is_online(last_active_str):
         return False
 
 def get_avatar_url(filename):
-    if filename and supabase:
+    if filename and bucket:
         try:
-            return supabase.storage.from_("avatars").get_public_url(filename)
+            blob = bucket.blob(f"avatars/{filename}")
+            if blob.exists():
+                return blob.generate_signed_url(expiration=datetime.timedelta(hours=2))
         except Exception as e:
             print(f"Error fetching storage avatar URL: {e}", file=sys.stderr)
             return None
     return None
 
-# ─── Optimized Games Data Layer Handling ──────────────────────
+# ─── Firebase Games Data Layer Handling ──────────────────────
 def create_game(title, html_code, creator_id, creator_username):
-    if supabase:
+    if db:
         try:
+            now = datetime.datetime.utcnow().isoformat()
             game_data = {
                 "title": title,
                 "html_code": html_code,
                 "creator_id": str(creator_id),
-                "creator_username": creator_username
+                "creator_username": creator_username,
+                "created_at": now
             }
-            res = supabase.table("games").insert(game_data).execute()
-            return res.data[0] if res.data else None
+            game_id = str(uuid.uuid4().hex[:12])
+            db.collection("games").document(game_id).set(game_data)
+            game_data["id"] = game_id
+            return game_data
         except Exception as e:
             print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
             return None
     return None
 
 def get_all_games():
-    """Fetches list of games excluding high-payload HTML code to maximize page loading speed."""
-    if supabase:
+    if db:
         try:
-            res = supabase.table("games").select("id, title, creator_id, creator_username, created_at").order("created_at", desc=True).execute()
-            return res.data if res.data else []
+            docs = db.collection("games").order_by("created_at", direction=firestore.Query.DESCENDING).stream()
+            games = []
+            for doc in docs:
+                g_dict = doc.to_dict()
+                games.append({
+                    "id": doc.id,
+                    "title": g_dict.get("title"),
+                    "creator_id": g_dict.get("creator_id"),
+                    "creator_username": g_dict.get("creator_username"),
+                    "created_at": g_dict.get("created_at")
+                })
+            return games
         except Exception as e:
             print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
             return []
     return []
 
 def get_game_by_id(game_id):
-    if supabase:
+    if db:
         try:
-            res = supabase.table("games").select("*").eq("id", game_id).execute()
-            return res.data[0] if res.data else None
+            doc = db.collection("games").document(str(game_id)).get()
+            if doc.exists:
+                g_dict = doc.to_dict()
+                g_dict["id"] = doc.id
+                return g_dict
+            return None
         except Exception as e:
             print(f"Error loading single game details: {e}", file=sys.stderr)
             return None
     return None
 
 def update_game_fields(game_id, update_data):
-    if supabase:
+    if db:
         try:
-            res = supabase.table("games").update(update_data).eq("id", game_id).execute()
-            return res.data[0] if res.data else None
+            db.collection("games").document(str(game_id)).update(update_data)
+            return get_game_by_id(game_id)
         except Exception as e:
             print(f"Error updating game payload: {e}", file=sys.stderr)
             return None
     return None
 
 def delete_game_by_id(game_id):
-    if supabase:
+    if db:
         try:
-            supabase.table("games").delete().eq("id", game_id).execute()
+            db.collection("games").document(str(game_id)).delete()
         except Exception as e:
             print(f"Error deleting arcade game row: {e}", file=sys.stderr)
-            pass
 
 @app.before_request
 def update_last_active():
@@ -566,7 +638,7 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ─── Responsive & Height Correction ──────── */
+/* Responsive & Height Correction */
 @media (max-width: 768px) {
     .header-brand { display: none; }
     .header-toggle-btn {
@@ -1183,7 +1255,7 @@ document.addEventListener("DOMContentLoaded", function() {
     const progressBar = document.getElementById('progressBar');
     const submitBtn = document.getElementById('submitBtn');
 
-    const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5MB chunks
+    const CHUNK_SIZE = 1.5 * 1024 * 1024;
 
     if (gameFileInput && gameUploadArea) {
         ['dragenter','dragover'].forEach(e =>
@@ -1363,15 +1435,12 @@ def signup():
             ext = avatar.filename.rsplit(".", 1)[1].lower()
             avatar_filename = f"{uuid.uuid4().hex}.{ext}"
             
-            if supabase:
+            if bucket:
                 try:
-                    supabase.storage.from_("avatars").upload(
-                        path=avatar_filename,
-                        file=avatar.read(),
-                        file_options={"content-type": "image/png"}
-                    )
-                except Exception:
-                    pass
+                    blob = bucket.blob(f"avatars/{avatar_filename}")
+                    blob.upload_from_string(avatar.read(), content_type="image/png")
+                except Exception as e:
+                    print(f"Error uploading avatar: {e}", file=sys.stderr)
 
         new_user = create_user(username, hash_password(password), avatar_filename, "")
         if new_user:
@@ -1392,7 +1461,7 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = get_user_by_username(username)
-        if user and user["password_hash"] == hash_password(password):
+        if user and user.get("password_hash") == hash_password(password):
             session["user_id"] = user["id"]
             flash(f"Welcome back, {user['username']}!", "success")
             return redirect(url_for("home"))
@@ -1419,7 +1488,7 @@ def profile():
     user = get_current_user()
     return render_template_string(PROFILE_TEMPLATE, title="Profile", user=user, active_page="profile")
 
-@app.route("/user/<int:user_id>")
+@app.route("/user/<user_id>")
 @login_required
 def view_user(user_id):
     user = get_current_user()
@@ -1483,7 +1552,7 @@ def create_game_page():
             
     return render_template_string(CREATE_GAME_TEMPLATE, title="Deploy Game", user=user, is_edit=False, active_page="games")
 
-@app.route("/games/edit/<int:game_id>", methods=["GET", "POST"])
+@app.route("/games/edit/<game_id>", methods=["GET", "POST"])
 @login_required
 def edit_game_page(game_id):
     user = get_current_user()
@@ -1519,7 +1588,7 @@ def edit_game_page(game_id):
 
     return render_template_string(CREATE_GAME_TEMPLATE, title="Modify Deployment", user=user, game=game, is_edit=True, active_page="games")
 
-@app.route("/games/play/<int:game_id>")
+@app.route("/games/play/<game_id>")
 @login_required
 def play_game(game_id):
     user = get_current_user()
@@ -1529,7 +1598,7 @@ def play_game(game_id):
         return redirect(url_for("games_page"))
     return render_template_string(PLAY_GAME_TEMPLATE, title=game["title"], user=user, game=game, active_page="games")
 
-@app.route("/games/delete/<int:game_id>", methods=["POST"])
+@app.route("/games/delete/<game_id>", methods=["POST"])
 @login_required
 def delete_game(game_id):
     user = get_current_user()
@@ -1565,25 +1634,24 @@ def update_avatar():
         return redirect(url_for("settings"))
 
     user = get_current_user()
-    if user["avatar_filename"] and supabase:
+    if user.get("avatar_filename") and bucket:
         try:
-            supabase.storage.from_("avatars").remove([user["avatar_filename"]])
+            old_blob = bucket.blob(f"avatars/{user['avatar_filename']}")
+            if old_blob.exists():
+                old_blob.delete()
         except Exception:
             pass
 
     ext = avatar.filename.rsplit(".", 1)[1].lower()
     new_fn = f"{uuid.uuid4().hex}.{ext}"
     
-    if supabase:
+    if bucket:
         try:
-            supabase.storage.from_("avatars").upload(
-                path=new_fn,
-                file=avatar.read(),
-                file_options={"content-type": "image/png"}
-            )
+            blob = bucket.blob(f"avatars/{new_fn}")
+            blob.upload_from_string(avatar.read(), content_type="image/png")
             update_user_field(session["user_id"], "avatar_filename", new_fn)
             flash("Profile picture updated!", "success")
-        except Exception:
+        except Exception as e:
             flash("Failed to upload file asset.", "error")
             
     return redirect(url_for("settings"))
@@ -1602,9 +1670,11 @@ def update_bio():
 @login_required
 def delete_account():
     user = get_current_user()
-    if user["avatar_filename"] and supabase:
+    if user.get("avatar_filename") and bucket:
         try:
-            supabase.storage.from_("avatars").remove([user["avatar_filename"]])
+            blob = bucket.blob(f"avatars/{user['avatar_filename']}")
+            if blob.exists():
+                blob.delete()
         except Exception:
             pass
 
@@ -1619,3 +1689,8 @@ def users_page():
     user = get_current_user()
     users = get_all_users()
     return render_template_string(USERS_TEMPLATE, title="Users", user=user, active_page="users", users=users)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
