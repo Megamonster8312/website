@@ -1,6 +1,5 @@
 import datetime
 from functools import wraps
-import hashlib
 import json
 import os
 import sys
@@ -18,6 +17,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.security import check_password_hash, generate_password_hash
 
 # ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
@@ -56,9 +56,13 @@ except Exception as e:
 GAME_UPLOAD_BUFFERS = {}
 
 # ─── Helpers & Realtime Database Data Layer ──────────────────────
-def hash_password(password):
-    salt = "flaskapp_salt_2024"
-    return hashlib.sha256((salt + password).encode()).hexdigest()
+def hash_password(password: str) -> str:
+    return generate_password_hash(password)
+
+def verify_password(stored_hash: str, password: str) -> bool:
+    if not stored_hash or not password:
+        return False
+    return check_password_hash(stored_hash, password)
 
 def allowed_game_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_GAME_EXTENSIONS
@@ -79,7 +83,7 @@ def get_current_user():
         try:
             uid = str(session["user_id"])
             user_data = db.reference(f"users/{uid}").get()
-            if user_data:
+            if user_data and isinstance(user_data, dict):
                 user_data["id"] = uid
                 g.current_user = user_data
             else:
@@ -92,7 +96,7 @@ def get_current_user():
 def get_user_by_id(user_id):
     try:
         user_data = db.reference(f"users/{user_id}").get()
-        if user_data:
+        if user_data and isinstance(user_data, dict):
             user_data["id"] = str(user_id)
             return user_data
         return None
@@ -139,10 +143,16 @@ def get_all_users():
         if not users_dict:
             return []
         users = []
-        for uid, udata in users_dict.items():
-            if isinstance(udata, dict):
-                udata["id"] = str(uid)
-                users.append(udata)
+        if isinstance(users_dict, dict):
+            for uid, udata in users_dict.items():
+                if isinstance(udata, dict):
+                    udata["id"] = str(uid)
+                    users.append(udata)
+        elif isinstance(users_dict, list):
+            for idx, udata in enumerate(users_dict):
+                if isinstance(udata, dict):
+                    udata["id"] = str(idx)
+                    users.append(udata)
         users.sort(key=lambda x: str(x.get("id", "")))
         return users
     except Exception as e:
@@ -151,12 +161,10 @@ def get_all_users():
 
 def get_user_by_username(username):
     try:
-        ref = db.reference("users")
-        query_result = ref.order_by_child("username").equal_to(username).get()
-        if query_result:
-            for uid, udata in query_result.items():
-                udata["id"] = str(uid)
-                return udata
+        users = get_all_users()
+        for u in users:
+            if u.get("username", "").lower() == username.strip().lower():
+                return u
         return None
     except Exception as e:
         print(f"Error fetching username: {e}", file=sys.stderr)
@@ -172,7 +180,7 @@ def is_online(last_active_str):
     except Exception:
         return False
 
-# ─── Games Data Layer (Realtime Database) ────────────────────────
+# ─── Games Data Layer ─────────────────────────────────────────────
 def create_game(title, html_code, creator_id, creator_username):
     try:
         now = datetime.datetime.utcnow().isoformat()
@@ -197,15 +205,26 @@ def get_all_games():
         if not games_dict:
             return []
         games = []
-        for gid, gdata in games_dict.items():
-            if isinstance(gdata, dict):
-                games.append({
-                    "id": str(gid),
-                    "title": gdata.get("title"),
-                    "creator_id": gdata.get("creator_id"),
-                    "creator_username": gdata.get("creator_username"),
-                    "created_at": gdata.get("created_at", ""),
-                })
+        if isinstance(games_dict, dict):
+            for gid, gdata in games_dict.items():
+                if isinstance(gdata, dict):
+                    games.append({
+                        "id": str(gid),
+                        "title": gdata.get("title"),
+                        "creator_id": gdata.get("creator_id"),
+                        "creator_username": gdata.get("creator_username"),
+                        "created_at": gdata.get("created_at", ""),
+                    })
+        elif isinstance(games_dict, list):
+            for idx, gdata in enumerate(games_dict):
+                if isinstance(gdata, dict):
+                    games.append({
+                        "id": str(idx),
+                        "title": gdata.get("title"),
+                        "creator_id": gdata.get("creator_id"),
+                        "creator_username": gdata.get("creator_username"),
+                        "created_at": gdata.get("created_at", ""),
+                    })
         games.sort(key=lambda x: x.get("created_at", ""), reverse=True)
         return games
     except Exception as e:
@@ -258,17 +277,22 @@ def send_chat_message(sender_id, sender_username, sender_avatar, message):
 
 def get_recent_chat_messages(limit=100):
     try:
-        ref = db.reference("chat_messages")
-        raw = ref.order_by_child("timestamp").limit_to_last(limit).get()
+        raw = db.reference("chat_messages").get()
         if not raw:
             return []
         messages = []
-        for mid, mdata in raw.items():
-            if isinstance(mdata, dict):
-                mdata["id"] = str(mid)
-                messages.append(mdata)
+        if isinstance(raw, dict):
+            for mid, mdata in raw.items():
+                if isinstance(mdata, dict):
+                    mdata["id"] = str(mid)
+                    messages.append(mdata)
+        elif isinstance(raw, list):
+            for idx, mdata in enumerate(raw):
+                if isinstance(mdata, dict):
+                    mdata["id"] = str(idx)
+                    messages.append(mdata)
         messages.sort(key=lambda x: x.get("timestamp", ""))
-        return messages
+        return messages[-limit:]
     except Exception as e:
         print(f"Error fetching chat messages: {e}", file=sys.stderr)
         return []
@@ -302,7 +326,7 @@ ICONS = {
     "lock": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
     "image": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
     "upload": '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
-    "edit": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>',
+    "edit": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
     "trash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
     "calendar": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>',
     "hash": '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
@@ -1046,9 +1070,9 @@ async function fetchMessages() {
         const messages = await res.json();
         
         const container = document.getElementById('chatMessages');
-        const shouldScroll = isFirstLoad || (container.scrollHeight - container.scrollTop <= container.clientHeight + 100);
+        const shouldScroll = isFirstLoad || (container.scrollHeight - container.scrollTop <= container.clientHeight + 120);
         
-        if (messages.length === 0) {
+        if (!messages || messages.length === 0) {
             container.innerHTML = '<div style="text-align:center; padding:40px; color:var(--text-muted); font-size:13px;">No messages yet. Start the conversation!</div>';
             return;
         }
@@ -1137,7 +1161,6 @@ async function deleteMessage(msgId) {
     }
 }
 
-// Polling interval for live sync
 fetchMessages();
 setInterval(fetchMessages, 3000);
 </script>
@@ -1609,7 +1632,7 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = get_user_by_username(username)
-        if user and user.get("password_hash") == hash_password(password):
+        if user and verify_password(user.get("password_hash", ""), password):
             session["user_id"] = user["id"]
             flash(f"Welcome back, {user['username']}!", "success")
             return redirect(url_for("home"))
