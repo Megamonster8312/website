@@ -6,7 +6,7 @@ import os
 import sys
 import uuid
 import firebase_admin
-from firebase_admin import credentials, firestore, storage
+from firebase_admin import credentials, db, storage
 from flask import (
     Flask,
     flash,
@@ -18,7 +18,6 @@ from flask import (
     session,
     url_for,
 )
-from google.cloud.firestore_v1.base_query import FieldFilter
 from werkzeug.utils import secure_filename
 
 # ─── Config & Initialization ─────────────────────────────────────
@@ -28,12 +27,17 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", "premium_purple_glassmorphis
 ALLOWED_AVATAR_EXTENSIONS = {"png"}
 ALLOWED_GAME_EXTENSIONS = {"html", "htm"}
 
-# Connect to Firebase via JSON string (Vercel) or Local File
+FIREBASE_DATABASE_URL = os.environ.get(
+    "FIREBASE_DATABASE_URL",
+    "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
+)
+FIREBASE_STORAGE_BUCKET = os.environ.get(
+    "FIREBASE_STORAGE_BUCKET",
+    "device-streaming-272daf52.firebasestorage.app"
+)
 FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
 FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
-FIREBASE_STORAGE_BUCKET = os.environ.get("FIREBASE_STORAGE_BUCKET", "device-streaming-272daf52.firebasestorage.app")
 
-db = None
 bucket = None
 
 try:
@@ -45,26 +49,24 @@ try:
         elif os.path.exists(FIREBASE_CRED_PATH):
             cred = credentials.Certificate(FIREBASE_CRED_PATH)
 
-        if cred:
-            firebase_admin.initialize_app(cred, {
-                'storageBucket': FIREBASE_STORAGE_BUCKET
-            })
-        else:
-            firebase_admin.initialize_app(options={
-                'storageBucket': FIREBASE_STORAGE_BUCKET
-            })
+        options = {
+            "databaseURL": FIREBASE_DATABASE_URL,
+            "storageBucket": FIREBASE_STORAGE_BUCKET,
+        }
 
-    db = firestore.client()
+        if cred:
+            firebase_admin.initialize_app(cred, options)
+        else:
+            firebase_admin.initialize_app(options=options)
+
     bucket = storage.bucket()
 except Exception as e:
     print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
-    db = None
-    bucket = None
 
 # In-memory session store for game upload chunk streams
 GAME_UPLOAD_BUFFERS = {}
 
-# ─── Helpers & Firebase Data Layer ──────────────────────
+# ─── Helpers & Realtime Database Data Layer ──────────────────────
 def hash_password(password):
     salt = "flaskapp_salt_2024"
     return hashlib.sha256((salt + password).encode()).hexdigest()
@@ -85,16 +87,15 @@ def login_required(f):
     return decorated
 
 def get_current_user():
-    if "user_id" not in session or not db:
+    if "user_id" not in session:
         return None
     if not hasattr(g, "current_user"):
         try:
             uid = str(session["user_id"])
-            doc = db.collection("users").document(uid).get()
-            if doc.exists:
-                user_dict = doc.to_dict()
-                user_dict["id"] = doc.id
-                g.current_user = user_dict
+            user_data = db.reference(f"users/{uid}").get()
+            if user_data:
+                user_data["id"] = uid
+                g.current_user = user_data
             else:
                 g.current_user = None
         except Exception as e:
@@ -103,86 +104,77 @@ def get_current_user():
     return g.current_user
 
 def get_user_by_id(user_id):
-    if db:
-        try:
-            doc = db.collection("users").document(str(user_id)).get()
-            if doc.exists:
-                user_dict = doc.to_dict()
-                user_dict["id"] = doc.id
-                return user_dict
-            return None
-        except Exception as e:
-            print(f"Error fetching user by ID: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        user_data = db.reference(f"users/{user_id}").get()
+        if user_data:
+            user_data["id"] = str(user_id)
+            return user_data
+        return None
+    except Exception as e:
+        print(f"Error fetching user by ID: {e}", file=sys.stderr)
+        return None
 
 def update_user_field(user_id, field, value):
-    if db:
-        try:
-            db.collection("users").document(str(user_id)).update({field: value})
-            return True
-        except Exception as e:
-            print(f"Error updating user field: {e}", file=sys.stderr)
-            return False
-    return False
+    try:
+        db.reference(f"users/{user_id}").update({field: value})
+        return True
+    except Exception as e:
+        print(f"Error updating user field: {e}", file=sys.stderr)
+        return False
 
 def delete_user_by_id(user_id):
-    if db:
-        try:
-            db.collection("users").document(str(user_id)).delete()
-        except Exception as e:
-            print(f"Error deleting user: {e}", file=sys.stderr)
+    try:
+        db.reference(f"users/{user_id}").delete()
+    except Exception as e:
+        print(f"Error deleting user: {e}", file=sys.stderr)
 
 def create_user(username, password_hash, avatar_filename=None, bio=""):
-    if db:
-        try:
-            now = datetime.datetime.utcnow().isoformat()
-            user_data = {
-                "username": username,
-                "password_hash": password_hash,
-                "avatar_filename": avatar_filename,
-                "bio": bio,
-                "created_at": now,
-                "last_active": now
-            }
-            user_id = str(uuid.uuid4().int)[:8]
-            db.collection("users").document(user_id).set(user_data)
-            user_data["id"] = user_id
-            return user_data
-        except Exception as e:
-            print(f"Error creating user row: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        now = datetime.datetime.utcnow().isoformat()
+        user_data = {
+            "username": username,
+            "password_hash": password_hash,
+            "avatar_filename": avatar_filename,
+            "bio": bio,
+            "created_at": now,
+            "last_active": now,
+        }
+        user_id = str(uuid.uuid4().int)[:8]
+        db.reference(f"users/{user_id}").set(user_data)
+        user_data["id"] = user_id
+        return user_data
+    except Exception as e:
+        print(f"Error creating user row: {e}", file=sys.stderr)
+        return None
 
 def get_all_users():
-    if db:
-        try:
-            docs = db.collection("users").stream()
-            users = []
-            for doc in docs:
-                u = doc.to_dict()
-                u["id"] = doc.id
-                users.append(u)
-            users.sort(key=lambda x: str(x.get("id", "")))
-            return users
-        except Exception as e:
-            print(f"Error fetching all users: {e}", file=sys.stderr)
+    try:
+        users_dict = db.reference("users").get()
+        if not users_dict:
             return []
-    return []
+        users = []
+        for uid, udata in users_dict.items():
+            if isinstance(udata, dict):
+                udata["id"] = str(uid)
+                users.append(udata)
+        users.sort(key=lambda x: str(x.get("id", "")))
+        return users
+    except Exception as e:
+        print(f"Error fetching all users: {e}", file=sys.stderr)
+        return []
 
 def get_user_by_username(username):
-    if db:
-        try:
-            query = db.collection("users").where(filter=FieldFilter("username", "==", username)).limit(1).stream()
-            for doc in query:
-                u = doc.to_dict()
-                u["id"] = doc.id
-                return u
-            return None
-        except Exception as e:
-            print(f"Error fetching username: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        ref = db.reference("users")
+        query_result = ref.order_by_child("username").equal_to(username).get()
+        if query_result:
+            for uid, udata in query_result.items():
+                udata["id"] = str(uid)
+                return udata
+        return None
+    except Exception as e:
+        print(f"Error fetching username: {e}", file=sys.stderr)
+        return None
 
 def is_online(last_active_str):
     if not last_active_str:
@@ -205,77 +197,70 @@ def get_avatar_url(filename):
             return None
     return None
 
-# ─── Firebase Games Data Layer Handling ──────────────────────
+# ─── Games Data Layer (Realtime Database) ────────────────────────
 def create_game(title, html_code, creator_id, creator_username):
-    if db:
-        try:
-            now = datetime.datetime.utcnow().isoformat()
-            game_data = {
-                "title": title,
-                "html_code": html_code,
-                "creator_id": str(creator_id),
-                "creator_username": creator_username,
-                "created_at": now
-            }
-            game_id = str(uuid.uuid4().hex[:12])
-            db.collection("games").document(game_id).set(game_data)
-            game_data["id"] = game_id
-            return game_data
-        except Exception as e:
-            print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        now = datetime.datetime.utcnow().isoformat()
+        game_data = {
+            "title": title,
+            "html_code": html_code,
+            "creator_id": str(creator_id),
+            "creator_username": creator_username,
+            "created_at": now,
+        }
+        game_id = str(uuid.uuid4().hex[:12])
+        db.reference(f"games/{game_id}").set(game_data)
+        game_data["id"] = game_id
+        return game_data
+    except Exception as e:
+        print(f"DATABASE INSERTION CRASH: {e}", file=sys.stderr)
+        return None
 
 def get_all_games():
-    if db:
-        try:
-            docs = db.collection("games").order_by("created_at", direction=firestore.Query.DESCENDING).stream()
-            games = []
-            for doc in docs:
-                g_dict = doc.to_dict()
-                games.append({
-                    "id": doc.id,
-                    "title": g_dict.get("title"),
-                    "creator_id": g_dict.get("creator_id"),
-                    "creator_username": g_dict.get("creator_username"),
-                    "created_at": g_dict.get("created_at")
-                })
-            return games
-        except Exception as e:
-            print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
+    try:
+        games_dict = db.reference("games").get()
+        if not games_dict:
             return []
-    return []
+        games = []
+        for gid, gdata in games_dict.items():
+            if isinstance(gdata, dict):
+                games.append({
+                    "id": str(gid),
+                    "title": gdata.get("title"),
+                    "creator_id": gdata.get("creator_id"),
+                    "creator_username": gdata.get("creator_username"),
+                    "created_at": gdata.get("created_at", ""),
+                })
+        games.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        return games
+    except Exception as e:
+        print(f"Error pulling arcade database rows: {e}", file=sys.stderr)
+        return []
 
 def get_game_by_id(game_id):
-    if db:
-        try:
-            doc = db.collection("games").document(str(game_id)).get()
-            if doc.exists:
-                g_dict = doc.to_dict()
-                g_dict["id"] = doc.id
-                return g_dict
-            return None
-        except Exception as e:
-            print(f"Error loading single game details: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        gdata = db.reference(f"games/{game_id}").get()
+        if gdata and isinstance(gdata, dict):
+            gdata["id"] = str(game_id)
+            return gdata
+        return None
+    except Exception as e:
+        print(f"Error loading single game details: {e}", file=sys.stderr)
+        return None
 
 def update_game_fields(game_id, update_data):
-    if db:
-        try:
-            db.collection("games").document(str(game_id)).update(update_data)
-            return get_game_by_id(game_id)
-        except Exception as e:
-            print(f"Error updating game payload: {e}", file=sys.stderr)
-            return None
-    return None
+    try:
+        db.reference(f"games/{game_id}").update(update_data)
+        return get_game_by_id(game_id)
+    except Exception as e:
+        print(f"Error updating game payload: {e}", file=sys.stderr)
+        return None
 
 def delete_game_by_id(game_id):
-    if db:
-        try:
-            db.collection("games").document(str(game_id)).delete()
-        except Exception as e:
-            print(f"Error deleting arcade game row: {e}", file=sys.stderr)
+    try:
+        db.reference(f"games/{game_id}").delete()
+    except Exception as e:
+        print(f"Error deleting arcade game row: {e}", file=sys.stderr)
 
 @app.before_request
 def update_last_active():
@@ -678,7 +663,6 @@ LAYOUT_HEAD = """
 <div class="bg-glow one"></div>
 <div class="bg-glow two"></div>
 
-<!-- Instant Launch Loader Overlay -->
 <div class="game-loading-overlay" id="gameLauncherOverlay">
     <div class="spinner"></div>
     <div style="font-size: 15px; font-weight: 700; color: #ececef; letter-spacing: -0.2px;">Launching Game Module...</div>
