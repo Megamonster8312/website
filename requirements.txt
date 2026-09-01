@@ -1,7 +1,5 @@
-Flask
-supabase
-requests
-Werkzeug
-psycopg2-binary
-flask-limiter
-gunicorn
+Flask>=3.0.0
+firebase-admin>=6.5.0
+google-cloud-firestore>=2.16.0
+Werkzeug>=3.0.0
+requests>=2.31.0
