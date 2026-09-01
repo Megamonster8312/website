@@ -52,9 +52,6 @@ try:
 except Exception as e:
     print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
 
-# In-memory session store for game upload chunk streams
-GAME_UPLOAD_BUFFERS = {}
-
 # ─── Helpers & Realtime Database Data Layer ──────────────────────
 def hash_password(password: str) -> str:
     return generate_password_hash(password)
@@ -180,7 +177,7 @@ def is_online(last_active_str):
     except Exception:
         return False
 
-# ─── Games Data Layer ─────────────────────────────────────────────
+# ─── Games Data Layer (Realtime Database) ────────────────────────
 def create_game(title, html_code, creator_id, creator_username):
     try:
         now = datetime.datetime.utcnow().isoformat()
@@ -764,6 +761,9 @@ body.sidebar-open .sidebar-overlay { opacity: 1; pointer-events: auto; }
 .game-meta { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; }
 .code-textarea { font-family: 'Courier New', Courier, monospace; min-height: 260px; background: rgba(0,0,0,0.3); color: #34d399; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
 .code-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+.progress-container { width: 100%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
+.progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease; }
 
 .theater-container {
     position: fixed; inset: 0; background: #070709; z-index: 1000; display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden;
@@ -1471,11 +1471,11 @@ CREATE_GAME_TEMPLATE = (
     <a href="{{ url_for('games_page') }}" class="back-link">""" + ICONS["arrow-left"] + """ Back to Arcade</a>
     <div class="page-header" style="margin-bottom: 24px;">
         <h1 style="font-size:24px; font-weight:800;">{% if is_edit %}Modify Game Details{% else %}Create New Game{% endif %}</h1>
-        <p style="color:var(--text-secondary); font-size:14px;">Upload an HTML file or write custom code directly inside the terminal panel</p>
+        <p style="color:var(--text-secondary); font-size:14px;">Upload large files via chunk streaming or write source code directly</p>
     </div>
     
     <div class="panel" style="max-width: 800px; margin: 0 auto;">
-        <form method="POST" id="gameDeployForm">
+        <form method="POST" id="gameDeployForm" onsubmit="return handleGameSubmit(event)">
             <input type="hidden" name="upload_id" id="uploadIdInput">
             <div class="form-group">
                 <label>Game Title</label>
@@ -1483,15 +1483,18 @@ CREATE_GAME_TEMPLATE = (
             </div>
 
             <div class="form-group">
-                <label>Upload HTML Game File</label>
+                <label>Upload HTML Game File <span style="color:var(--text-muted); font-weight:400;">(Streams in 1MB chunks to bypass serverless limits)</span></label>
                 <div class="file-upload" id="game-upload-area" style="padding: 24px 16px; margin-bottom: 8px; border: 2px dashed var(--border); border-radius: var(--radius); text-align: center; cursor: pointer;">
                     <input type="file" id="game-file-input" accept=".html,.htm" style="display:none;">
                     <div style="font-size: 13px; font-weight: 650;" id="uploadStatusText">Click to choose or drag an HTML file</div>
                 </div>
+                <div class="progress-container" id="progressContainer">
+                    <div class="progress-bar" id="progressBar"></div>
+                </div>
             </div>
 
             <div class="form-group">
-                <label>HTML / JS Source Document</label>
+                <label>HTML / JS Source Document <span style="color:var(--text-muted); font-weight:400;">(Manual text code under 2MB)</span></label>
                 <textarea class="code-textarea" name="html_code" id="gameCodeArea" placeholder="<!-- Source text markup goes here -->">{{ game.html_code if is_edit else '' }}</textarea>
             </div>
             <button type="submit" id="submitBtn" class="btn btn-primary btn-full" style="height: 42px; margin-top: 8px;">{% if is_edit %}Save Configurations{% else %}Deploy New Instance{% endif %}</button>
@@ -1500,29 +1503,85 @@ CREATE_GAME_TEMPLATE = (
 </div>
 
 <script>
+let selectedFile = null;
+const CHUNK_SIZE = 1 * 1024 * 1024; // 1MB chunks
+
 document.addEventListener("DOMContentLoaded", function() {
     const gameFileInput = document.getElementById('game-file-input');
     const gameUploadArea = document.getElementById('game-upload-area');
-    const gameCodeArea = document.getElementById('gameCodeArea');
     const gameTitleInput = document.getElementById('gameTitleInput');
+    const uploadStatusText = document.getElementById('uploadStatusText');
 
     if (gameFileInput && gameUploadArea) {
         gameUploadArea.addEventListener('click', () => gameFileInput.click());
-        gameFileInput.addEventListener('change', async function() {
+        gameFileInput.addEventListener('change', function() {
             const file = gameFileInput.files[0];
             if (!file) return;
 
+            selectedFile = file;
             if (!gameTitleInput.value.trim()) {
                 const cleanName = file.name.replace(/\.[^/.]+$/, "");
                 gameTitleInput.value = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
             }
-
-            const text = await file.text();
-            gameCodeArea.value = text;
-            document.getElementById('uploadStatusText').textContent = `Loaded: ${file.name}`;
+            uploadStatusText.textContent = `Selected: ${file.name} (${(file.size / (1024*1024)).toFixed(2)} MB)`;
         });
     }
 });
+
+async function handleGameSubmit(e) {
+    if (!selectedFile) {
+        return true;
+    }
+
+    e.preventDefault();
+    const submitBtn = document.getElementById('submitBtn');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressBar = document.getElementById('progressBar');
+    const uploadStatusText = document.getElementById('uploadStatusText');
+    const uploadIdInput = document.getElementById('uploadIdInput');
+
+    submitBtn.disabled = true;
+    progressContainer.style.display = 'block';
+
+    const uploadId = "upl_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+    uploadIdInput.value = uploadId;
+
+    const totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
+
+    for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(selectedFile.size, start + CHUNK_SIZE);
+        const blobSlice = selectedFile.slice(start, end);
+        const chunkText = await blobSlice.text();
+
+        uploadStatusText.textContent = `Uploading chunk ${i + 1} of ${totalChunks}...`;
+
+        const res = await fetch('/api/games/upload-chunk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                upload_id: uploadId,
+                chunk_index: i,
+                total_chunks: totalChunks,
+                chunk_data: chunkText
+            })
+        });
+
+        if (!res.ok) {
+            alert('Upload failed during chunk streaming. Please retry.');
+            submitBtn.disabled = false;
+            progressContainer.style.display = 'none';
+            return false;
+        }
+
+        const pct = Math.round(((i + 1) / totalChunks) * 100);
+        progressBar.style.width = pct + '%';
+    }
+
+    uploadStatusText.textContent = 'Chunks uploaded! Saving configuration...';
+    document.getElementById('gameCodeArea').value = ''; 
+    document.getElementById('gameDeployForm').submit();
+}
 </script>
 """ + LAYOUT_END
 )
@@ -1767,14 +1826,43 @@ def games_page():
     games = get_all_games()
     return render_template_string(GAMES_TEMPLATE, title="Arcade", user=user, games=games, active_page="games")
 
+@app.route("/api/games/upload-chunk", methods=["POST"])
+@login_required
+def upload_game_chunk():
+    data = request.get_json(silent=True) or {}
+    upload_id = data.get("upload_id")
+    chunk_index = data.get("chunk_index")
+    chunk_data = data.get("chunk_data", "")
+
+    if not upload_id or chunk_index is None:
+        return jsonify({"error": "Invalid chunk headers"}), 400
+
+    try:
+        db.reference(f"upload_chunks/{upload_id}/{chunk_index}").set(chunk_data)
+        return jsonify({"status": "success", "chunk_index": chunk_index})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route("/games/new", methods=["GET", "POST"])
 @login_required
 def create_game_page():
     user = get_current_user()
     if request.method == "POST":
         title = request.form.get("title", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
         
+        if upload_id:
+            chunks_ref = db.reference(f"upload_chunks/{upload_id}")
+            chunks_raw = chunks_ref.get()
+            if chunks_raw:
+                if isinstance(chunks_raw, list):
+                    html_code = "".join([c for c in chunks_raw if c is not None])
+                elif isinstance(chunks_raw, dict):
+                    sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
+                    html_code = "".join([chunks_raw[k] for k in sorted_indices])
+                chunks_ref.delete()
+
         if not title or not html_code:
             flash("Title and HTML source code can't be empty.", "error")
             return redirect(url_for("create_game_page"))
@@ -1803,7 +1891,19 @@ def edit_game_page(game_id):
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
+        upload_id = request.form.get("upload_id", "").strip()
         html_code = request.form.get("html_code", "").strip()
+
+        if upload_id:
+            chunks_ref = db.reference(f"upload_chunks/{upload_id}")
+            chunks_raw = chunks_ref.get()
+            if chunks_raw:
+                if isinstance(chunks_raw, list):
+                    html_code = "".join([c for c in chunks_raw if c is not None])
+                elif isinstance(chunks_raw, dict):
+                    sorted_indices = sorted(chunks_raw.keys(), key=lambda x: int(x))
+                    html_code = "".join([chunks_raw[k] for k in sorted_indices])
+                chunks_ref.delete()
 
         if not title or not html_code:
             flash("Title and source data can't be empty.", "error")
