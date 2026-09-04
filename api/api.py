@@ -85,6 +85,7 @@ def load_data():
     except Exception as e:
         print(f"[Firebase read error] {e}", file=sys.stderr)
 
+    # Fallback to local data.json if available in repository
     local_data_file = os.path.join(BASE_DIR, "data.json")
     if os.path.exists(local_data_file):
         try:
@@ -197,6 +198,7 @@ def get_roblox_avatar(user_id: int) -> str:
     return "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png"
 
 def get_file_payload_base64(file_name: str):
+    # Checks repository root and static assets directory
     possible_paths = [
         os.path.join(BASE_DIR, file_name),
         os.path.join(BASE_DIR, "static", file_name),
@@ -222,538 +224,337 @@ BASE_LAYOUT = """
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/simple-icons-font@v16/font/simple-icons.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root {
-  --bg-dark: #07090e;
-  --panel-bg: rgba(13, 17, 24, 0.72);
-  --panel-border: rgba(255, 255, 255, 0.08);
-  --card-bg: rgba(18, 24, 38, 0.55);
-  --card-border: rgba(255, 255, 255, 0.06);
-  --accent-cyan: #06b6d4;
-  --accent-blue: #3b82f6;
-  --accent-glow: rgba(6, 182, 212, 0.25);
-  --text-main: #f3f4f6;
-  --text-muted: #9ca3af;
-  --text-dim: #6b7280;
-  --radius-lg: 18px;
-  --radius-md: 12px;
-  --radius-sm: 8px;
-}
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
-
 body {
-  background-color: var(--bg-dark);
-  color: var(--text-main);
-  font-family: 'Inter', -apple-system, sans-serif;
+  background: #000000;
+  color: #ededed;
+  font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  position: relative;
-  overflow-x: hidden;
-  padding: 100px 20px 40px;
+  padding-top: 80px;
+  padding-bottom: 40px;
 }
 
-/* Ambient Background Glow */
-.bg-glow-1 {
-  position: fixed;
-  top: -120px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 700px;
-  height: 380px;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, rgba(6, 182, 212, 0.08) 45%, transparent 70%);
-  filter: blur(80px);
-  z-index: 0;
-  pointer-events: none;
-}
-.bg-glow-2 {
-  position: fixed;
-  bottom: 0;
-  right: 10%;
-  width: 450px;
-  height: 300px;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, transparent 70%);
-  filter: blur(90px);
-  z-index: 0;
-  pointer-events: none;
-}
-
-/* Navigation Bar */
 .topbar {
   position: fixed;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 900px;
-  height: 56px;
-  background: rgba(13, 17, 24, 0.8);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--panel-border);
-  border-radius: 999px;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 60px;
+  background: #000000;
+  border-bottom: 1px solid #1a1a1a;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
-  z-index: 1000;
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-decoration: none;
-  color: #fff;
-  font-family: 'Space Grotesk', sans-serif;
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: -0.3px;
-}
-.brand-badge {
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: #050811;
+  z-index: 1000;
+  padding: 0 20px;
 }
-
+.topbar-content {
+  width: 100%;
+  max-width: 860px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.brand {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  text-decoration: none;
+  letter-spacing: -0.3px;
+}
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
 }
 .nav-btn {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: #a1a1a1;
   text-decoration: none;
-  padding: 7px 13px;
-  border-radius: 999px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #222222;
+  background: #0a0a0a;
+  transition: all 0.15s ease;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 .nav-btn:hover {
+  background: #141414;
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.05);
+  border-color: #333333;
 }
 .nav-btn.primary {
-  background: linear-gradient(135deg, #ffffff, #e5e7eb);
-  color: #0a0e17;
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 4px 12px rgba(255, 255, 255, 0.15);
 }
 .nav-btn.primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(255, 255, 255, 0.25);
-  color: #000;
-}
-.nav-btn.user-pill {
-  padding: 4px 12px 4px 5px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--panel-border);
-}
-.nav-btn.user-pill img {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
+  background: #e5e5e5;
 }
 
-/* Base Wrapper */
 .wrapper {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 580px;
-  background: var(--panel-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-lg);
-  padding: 36px 32px;
-  box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  animation: fadeIn 0.35s ease-out;
-}
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  width: calc(100% - 32px);
+  max-width: 540px;
+  background: #0a0a0a;
+  border: 1px solid #1a1a1a;
+  border-radius: 14px;
+  padding: 32px 28px;
+  margin-top: 20px;
 }
 
 h1.page-title {
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   text-align: center;
   color: #ffffff;
-  margin-bottom: 6px;
-  letter-spacing: -0.5px;
-}
-.page-subtitle {
-  text-align: center;
-  font-size: 13.5px;
-  color: var(--text-muted);
-  margin-bottom: 26px;
+  margin-bottom: 20px;
+  letter-spacing: -0.4px;
 }
 
 h2.section-header {
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-dim);
-  margin: 24px 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #a1a1a1;
+  margin-bottom: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-h2.section-header::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--panel-border);
+  letter-spacing: 0.5px;
 }
 
 p.description {
-  color: var(--text-muted);
+  color: #888888;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
+  margin-bottom: 24px;
 }
 
-/* Forms & Inputs */
-.form-group { margin-bottom: 18px; }
-label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
+.form-group { margin-bottom: 16px; }
+label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: #a1a1a1; }
 input[type="text"] {
   width: 100%;
-  padding: 13px 16px;
-  background: rgba(8, 11, 17, 0.8);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  background: #000000;
+  border: 1px solid #222222;
+  border-radius: 8px;
   color: #ffffff;
-  font-size: 14.5px;
+  font-size: 14px;
   font-family: inherit;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.15s;
 }
 input[type="text"]:focus {
-  border-color: var(--accent-cyan);
-  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.15);
-  background: rgba(10, 14, 22, 0.95);
+  border-color: #555555;
 }
 
-/* Buttons */
 button, .btn-action {
   width: 100%;
-  padding: 13px 18px;
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
-  color: #ffffff;
-  border: none;
-  border-radius: var(--radius-md);
+  padding: 12px;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #ffffff;
+  border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.15s;
   text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  box-shadow: 0 8px 20px -4px var(--accent-glow);
+  display: inline-block;
+  text-align: center;
 }
 button:hover, .btn-action:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.1);
-  box-shadow: 0 10px 24px -2px var(--accent-glow);
-}
-button:active, .btn-action:active {
-  transform: translateY(0);
+  opacity: 0.9;
 }
 button:disabled {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-dim);
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #555555;
   cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
-  filter: none;
-  border: 1px solid var(--panel-border);
+  opacity: 1;
 }
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--panel-border);
-  color: var(--text-muted);
-  box-shadow: none;
-  margin-top: 10px;
+  background: transparent;
+  border: 1px solid #222222;
+  color: #888888;
+  margin-top: 8px;
 }
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: #141414;
   color: #ffffff;
-  box-shadow: none;
-  filter: none;
 }
 
-/* Verification Code Block */
+.step { display: none; }
+.step.active { display: block; }
 .code-box {
-  position: relative;
-  background: rgba(6, 9, 14, 0.9);
-  border: 1px solid rgba(6, 182, 212, 0.3);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  margin: 18px 0;
+  background: #000000;
+  border: 1px dashed #333333;
+  border-radius: 8px;
+  padding: 14px;
+  margin: 16px 0;
   text-align: center;
   font-weight: 600;
-  color: var(--accent-cyan);
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 15px;
+  color: #ffffff;
+  font-family: monospace;
+  font-size: 14px;
   user-select: all;
   cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: inset 0 2px 6px rgba(0,0,0,0.6);
 }
 .code-box:hover {
-  border-color: var(--accent-cyan);
-  background: rgba(8, 13, 22, 0.95);
+  border-color: #666666;
 }
-
 .instructions {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 16px;
+  background: #000000;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  padding: 14px 16px;
   font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 18px;
-  line-height: 1.6;
+  color: #888888;
+  margin-bottom: 16px;
+  line-height: 1.5;
 }
 .instructions ol { padding-left: 18px; }
-.instructions li { margin-bottom: 6px; }
-.instructions li:last-child { margin-bottom: 0; }
-.instructions b { color: var(--text-main); font-weight: 600; }
+.instructions li { margin-bottom: 4px; }
 
 .status-badge {
-  margin-top: 16px;
-  padding: 12px 16px;
-  border-radius: var(--radius-md);
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 6px;
   font-size: 13px;
   text-align: center;
   display: none;
-  font-weight: 500;
-  animation: fadeIn 0.2s ease;
 }
 .status-badge.error {
   display: block;
-  background: rgba(239, 68, 68, 0.1);
+  background: #1f0a0a;
   color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  border: 1px solid #450a0a;
 }
 .status-badge.success {
   display: block;
-  background: rgba(16, 185, 129, 0.1);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: #0a1f0f;
+  color: #4ade80;
+  border: 1px solid #064e3b;
 }
 
 .watermark {
   position: fixed;
-  bottom: 18px;
-  left: 20px;
+  bottom: 16px;
+  left: 16px;
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--text-dim);
-  background: rgba(13, 17, 24, 0.7);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--panel-border);
+  color: #555555;
+  background: rgba(10, 10, 10, 0.85);
+  border: 1px solid #1a1a1a;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 6px;
   pointer-events: none;
   z-index: 1000;
+  letter-spacing: 0.2px;
   user-select: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.watermark span {
-  width: 6px;
-  height: 6px;
-  background: #10b981;
-  border-radius: 50%;
-  display: inline-block;
 }
 </style>
 </head>
 <body>
-
-<div class="bg-glow-1"></div>
-<div class="bg-glow-2"></div>
-
 <div class="topbar">
-  <a href="/" class="brand">
-    <div class="brand-badge">M</div>
-    MGST Retail
-  </a>
-  <div class="nav-links">
-    <a href="/" class="nav-btn"><i class="fa-solid fa-house"></i> Home</a>
-    <a href="/products" class="nav-btn"><i class="fa-solid fa-box-archive"></i> Products</a>
-    <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="nav-btn" style="color: #818cf8;"><i class="fa-brands fa-discord"></i> Discord</a>
-    <a href="mailto:mega@mgst.megamonster8312.win" class="nav-btn"><i class="fa-regular fa-envelope"></i> Email</a>
-    {% if session.get('user') %}
-      <a href="/products" class="nav-btn user-pill">
-        <img src="{{ session.get('user').avatar_url }}" alt="avatar">
-        <span>@{{ session.get('user').name }}</span>
-      </a>
-    {% else %}
-      <a href="/products" class="nav-btn primary">Login</a>
-    {% endif %}
+  <div class="topbar-content">
+    <a href="/" class="brand">MGST Retail</a>
+    <div class="nav-links">
+      <a href="/" class="nav-btn">Home</a>
+      <a href="/products" class="nav-btn">Products</a>
+      <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="nav-btn"><i class="si si-discord" style="color: #5865F2;"></i> Discord</a>
+      <a href="mailto:mega@mgst.megamonster8312.win" class="nav-btn"><i class="si si-minutemailer"></i> Email</a>
+      {% if session.get('user') %}
+        <a href="/products" class="nav-btn primary" style="padding: 4px 10px;">
+          <img src="{{ session.get('user').avatar_url }}" style="width: 20px; height: 20px; border-radius: 50%;">
+          @{{ session.get('user').name }}
+        </a>
+      {% else %}
+        <a href="/products" class="nav-btn primary">Login</a>
+      {% endif %}
+    </div>
   </div>
 </div>
 
-<div class="watermark"><span></span> Systems Nominal</div>
+<div class="watermark">This site is vibecoded</div>
 """
 
 LANDING_HTML = BASE_LAYOUT + """
 <style>
-.staff-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 8px;
-}
 .staff-card {
   display: flex;
   align-items: center;
-  gap: 14px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 12px 16px;
-  transition: all 0.2s ease;
-}
-.staff-card:hover {
-  background: rgba(25, 33, 50, 0.6);
-  border-color: rgba(255, 255, 255, 0.1);
-  transform: translateX(2px);
+  gap: 12px;
+  background: #000000;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
 }
 .staff-card img {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #000;
+  border: 1px solid #222222;
+  background: #050505;
 }
 .staff-meta h4 {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--text-main);
+  color: #ededed;
 }
 .staff-meta p {
   font-size: 12px;
-  color: var(--text-dim);
-  margin-top: 2px;
+  color: #777777;
 }
-
-.contact-card {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 26px;
+.contact-link {
+  color: #ffffff;
+  text-decoration: underline;
 }
-.contact-item {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 14px;
-  text-decoration: none;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  transition: all 0.2s ease;
-}
-.contact-item:hover {
-  border-color: var(--accent-cyan);
-  background: rgba(25, 33, 50, 0.6);
-}
-.contact-item i {
-  font-size: 18px;
-  margin-bottom: 4px;
-}
-.contact-item .label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-}
-.contact-item .value {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-main);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.contact-link:hover {
+  color: #cccccc;
 }
 </style>
 
 <div class="wrapper">
   <h1 class="page-title">MGST Retail</h1>
-  <p class="page-subtitle">Next-generation retail solutions and systems for Roblox.</p>
 
   <h2 class="section-header">About</h2>
-  <p class="description">We engineer modern, secure, and reliable Retail Point-of-Sale architecture and tooling for Roblox developers.</p>
+  <p class="description">We provide affordable Retail POS Systems for Roblox.</p>
 
-  <h2 class="section-header">Staff Team</h2>
-  <div class="staff-grid">
-    <div class="staff-card">
-      <img src="{{ mega_avatar }}" alt="Mega">
-      <div class="staff-meta">
-        <h4>Mega (Megamonster8312)</h4>
-        <p>Founder &amp; Lead Architect</p>
-      </div>
+  <h2 class="section-header">Staff</h2>
+  <div class="staff-card">
+    <img src="{{ mega_avatar }}" alt="Mega">
+    <div class="staff-meta">
+      <h4>Mega (Megamonster8312)</h4>
+      <p>Owner</p>
     </div>
-    <div class="staff-card">
-      <img src="{{ stefan_avatar }}" alt="Stefan">
-      <div class="staff-meta">
-        <h4>stefan (stefan_2562)</h4>
-        <p>Co-Owner &amp; Developer</p>
-      </div>
+  </div>
+  <div class="staff-card" style="margin-bottom: 16px;">
+    <img src="{{ stefan_avatar }}" alt="stefan">
+    <div class="staff-meta">
+      <h4>stefan (stefan_2562)</h4>
+      <p>Co-owner</p>
     </div>
   </div>
 
-  <h2 class="section-header">Support &amp; Inquiries</h2>
-  <div class="contact-card">
-    <a href="mailto:mega@mgst.megamonster8312.win" class="contact-item">
-      <i class="fa-regular fa-envelope" style="color: var(--accent-cyan);"></i>
-      <span class="label">Direct Email</span>
-      <span class="value">mega@mgst.megamonster8312.win</span>
-    </a>
-    <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="contact-item">
-      <i class="fa-brands fa-discord" style="color: #818cf8;"></i>
-      <span class="label">Community Hub</span>
-      <span class="value">discord.gg/NghYfG7TjU</span>
-    </a>
-  </div>
+  <h2 class="section-header">Contact</h2>
+  <p class="description" style="margin-bottom: 24px;">
+    Email: <a href="mailto:mega@mgst.megamonster8312.win" class="contact-link">mega@mgst.megamonster8312.win</a><br>
+    Discord: <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="contact-link">discord.gg/NghYfG7TjU</a>
+  </p>
 
-  <a href="/products" class="btn-action">Browse Products <i class="fa-solid fa-arrow-right"></i></a>
+  <a href="/products" class="btn-action">View Products &rarr;</a>
 </div>
 </body>
 </html>
@@ -765,9 +566,9 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--panel-border);
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #1a1a1a;
 }
 .user-card {
   display: flex;
@@ -778,119 +579,97 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #000;
+  border: 1px solid #222222;
+  background: #000000;
 }
 .user-meta h3 {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
-  color: #fff;
+  color: #ededed;
 }
 .user-meta p {
   font-size: 12px;
-  color: var(--text-dim);
+  color: #777777;
 }
-
 .product-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 12px;
 }
 .product-card {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 18px;
+  background: #000000;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  padding: 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
-  transition: all 0.2s ease;
-}
-.product-card:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(22, 30, 48, 0.6);
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .product-info h4 {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
   color: #ffffff;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 .product-info p {
-  font-size: 12.5px;
-  color: var(--text-dim);
-  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: #666666;
 }
 .product-status {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .badge {
-  padding: 5px 12px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 .badge-owned {
-  background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: #0a1f0f;
+  color: #4ade80;
+  border: 1px solid #064e3b;
 }
 .badge-unowned {
-  background: rgba(239, 68, 68, 0.12);
+  background: #1f0a0a;
   color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  border: 1px solid #450a0a;
 }
 .btn-download-sm {
-  padding: 8px 16px;
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
-  border: none;
-  color: #ffffff;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
+  padding: 6px 14px;
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  color: #000000;
+  border-radius: 6px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
-  transition: all 0.15s ease;
 }
 .btn-download-sm:hover {
-  filter: brightness(1.1);
-  transform: translateY(-1px);
-}
-.btn-logout {
-  font-size: 12px;
-  padding: 6px 12px;
-  background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.2);
-  color: #f87171;
-  border-radius: 999px;
-  text-decoration: none;
-  transition: all 0.2s ease;
-}
-.btn-logout:hover {
-  background: rgba(239, 68, 68, 0.15);
+  opacity: 0.9;
 }
 </style>
 
-<div class="wrapper" style="max-width: 640px;">
+<div class="wrapper" style="max-width: 600px;">
   <div class="header-row">
     <div class="user-card">
       <img src="{{ user.avatar_url }}" alt="Roblox Avatar" class="avatar-img">
       <div class="user-meta">
         <h3>@{{ user.name }}</h3>
-        <p>Roblox ID: {{ user.id }}</p>
+        <p>ID: {{ user.id }}</p>
       </div>
     </div>
-    <a href="/logout" class="btn-logout"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out</a>
+    <div>
+      <a href="/logout" class="nav-btn" style="border-color: #450a0a; color: #f87171;">Log Out</a>
+    </div>
   </div>
 
-  <h2 class="section-header">Accessible Assets</h2>
+  <h2 class="section-header">Products Dashboard</h2>
 
   <div class="product-list">
     {% for p in products %}
@@ -901,10 +680,10 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
         </div>
         <div class="product-status">
           {% if p.owned %}
-            <span class="badge badge-owned"><i class="fa-solid fa-circle-check"></i> Owned</span>
-            <button class="btn-download-sm" onclick="downloadProduct('{{ p.slug }}')"><i class="fa-solid fa-download"></i> Get</button>
+            <span class="badge badge-owned">Owned</span>
+            <button class="btn-download-sm" onclick="downloadProduct('{{ p.slug }}')">Download</button>
           {% else %}
-            <span class="badge badge-unowned"><i class="fa-solid fa-lock"></i> Locked</span>
+            <span class="badge badge-unowned">Not Owned</span>
           {% endif %}
         </div>
       </div>
@@ -947,34 +726,31 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
 
 VERIFY_GATE_HTML = BASE_LAYOUT + """
 <div class="wrapper">
-  <div id="step-1" class="step">
-    <h1 class="page-title">Roblox Authentication</h1>
-    <p class="page-subtitle">Verify your Roblox account to validate Parcel licenses.</p>
-    
+  <div id="step-1" class="step active">
+    <h1 class="page-title">Account Login</h1>
+    <p class="description">Enter your Roblox username to verify ownership and access downloads.</p>
     <div class="form-group">
       <label for="username">Roblox Username</label>
-      <input type="text" id="username" placeholder="e.g. Megamonster8312" autocomplete="off" />
+      <input type="text" id="username" placeholder="" autocomplete="off" />
     </div>
-    <button id="start-btn" onclick="startVerification()">Generate Verification Key</button>
-    <a href="/" class="btn-action btn-secondary"><i class="fa-solid fa-arrow-left"></i> Return Home</a>
+    <button id="start-btn" onclick="startVerification()">Generate Code</button>
+    <a href="/" class="btn-action btn-secondary">Back to Home</a>
     <div id="step1-status" class="status-badge"></div>
   </div>
 
-  <div id="step-2" class="step" style="display: none;">
-    <h1 class="page-title">Profile Confirmation</h1>
-    <p class="page-subtitle" id="target-account-label">Target Account</p>
-    
+  <div id="step-2" class="step">
+    <h1 class="page-title">Verify Ownership</h1>
+    <p class="description" id="target-account-label">Target Account</p>
     <div class="instructions">
       <ol>
-        <li>Click the code box below to copy the unique phrase.</li>
-        <li>Paste it into your Roblox <b>Settings &rarr; About &rarr; About Me</b>.</li>
-        <li>Save changes and return here to complete verification.</li>
+        <li>Click code box to copy phrase.</li>
+        <li>Paste into Roblox Profile <b>Settings &rarr; About Me</b>.</li>
+        <li>Save changes and return here.</li>
       </ol>
     </div>
-    
     <div class="code-box" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
-    <button id="verify-btn" onclick="checkVerification()">Verify Bio &amp; Continue</button>
-    <button class="btn-secondary" onclick="resetForm()">Cancel &amp; Reset</button>
+    <button id="verify-btn" onclick="checkVerification()">Verify &amp; Login</button>
+    <button class="btn-secondary" onclick="resetForm()">Cancel</button>
     <div id="step2-status" class="status-badge"></div>
   </div>
 </div>
@@ -989,12 +765,12 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     const startBtn = document.getElementById('start-btn');
     
     if (!username) {
-      showStatus(statusBox, 'Please enter your Roblox username.', 'error');
+      showStatus(statusBox, 'Please enter a Roblox username.', 'error');
       return;
     }
 
     startBtn.disabled = true;
-    startBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Account...';
+    startBtn.innerText = "Finding Account...";
     statusBox.style.display = 'none';
 
     try {
@@ -1007,23 +783,22 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       const data = await response.json();
 
       if (!response.ok) {
-        showStatus(statusBox, data.error || 'Failed to locate user.', 'error');
+        showStatus(statusBox, data.error || 'Failed to find account.', 'error');
         return;
       }
 
       currentUserId = data.user_id;
       currentPhrase = data.phrase;
 
-      document.getElementById('target-account-label').innerText = `@${data.username} (ID: ${data.user_id})`;
+      document.getElementById('target-account-label').innerText = `Target Account: @${data.username} (ID: ${data.user_id})`;
       document.getElementById('phrase-display').innerText = currentPhrase;
 
-      document.getElementById('step-1').style.display = 'none';
-      document.getElementById('step-2').style.display = 'block';
+      switchStep(2);
     } catch (err) {
-      showStatus(statusBox, 'Connection timed out or network error.', 'error');
+      showStatus(statusBox, 'Connection timed out or server unavailable.', 'error');
     } finally {
       startBtn.disabled = false;
-      startBtn.innerText = "Generate Verification Key";
+      startBtn.innerText = "Generate Code";
     }
   }
 
@@ -1032,7 +807,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     const verifyBtn = document.getElementById('verify-btn');
 
     verifyBtn.disabled = true;
-    verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Inspecting Profile...';
+    verifyBtn.innerText = "Checking Bio...";
     statusBox.style.display = 'none';
 
     try {
@@ -1050,13 +825,13 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       if (data.verified) {
         window.location.href = '/products';
       } else {
-        showStatus(statusBox, data.message || 'Key not found in bio. Please save and retry.', 'error');
+        showStatus(statusBox, data.message || 'Code not found in bio. Please retry.', 'error');
       }
     } catch (err) {
       showStatus(statusBox, 'Connection error while checking bio.', 'error');
     } finally {
       verifyBtn.disabled = false;
-      verifyBtn.innerText = "Verify Bio & Continue";
+      verifyBtn.innerText = "Verify & Login";
     }
   }
 
@@ -1064,8 +839,13 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     navigator.clipboard.writeText(currentPhrase);
     const box = document.getElementById('phrase-display');
     const original = box.innerText;
-    box.innerText = "COPIED TO CLIPBOARD!";
-    setTimeout(() => { box.innerText = original; }, 1200);
+    box.innerText = "Copied!";
+    setTimeout(() => { box.innerText = original; }, 1000);
+  }
+
+  function switchStep(stepNumber) {
+    document.querySelectorAll('.step').forEach(el => el.classList.remove('active'));
+    document.getElementById(`step-${stepNumber}`).classList.add('active');
   }
 
   function showStatus(element, message, type) {
@@ -1080,8 +860,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     document.getElementById('username').value = "";
     document.getElementById('step1-status').style.display = 'none';
     document.getElementById('step2-status').style.display = 'none';
-    document.getElementById('step-2').style.display = 'none';
-    document.getElementById('step-1').style.display = 'block';
+    switchStep(1);
   }
 </script>
 </body>
@@ -1096,7 +875,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
   align-items: center;
   margin-bottom: 20px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid #1a1a1a;
 }
 .user-card {
   display: flex;
@@ -1107,24 +886,24 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #000;
+  border: 1px solid #222222;
+  background: #000000;
 }
 .user-meta h3 {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
-  color: #fff;
+  color: #ededed;
 }
 .user-meta p {
   font-size: 12px;
-  color: var(--text-dim);
+  color: #777777;
 }
 .panel-box {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 24px;
-  margin-bottom: 18px;
+  background: #000000;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 16px;
   text-align: center;
 }
 </style>
@@ -1136,69 +915,64 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
         <img src="{{ user.avatar_url }}" alt="Avatar" class="avatar-img">
         <div class="user-meta">
           <h3>@{{ user.name }}</h3>
-          <p>Roblox ID: {{ user.id }}</p>
+          <p>ID: {{ user.id }}</p>
         </div>
       </div>
-      <a href="/logout?next={{ request.path }}" class="btn-secondary" style="margin: 0; padding: 6px 12px; font-size: 12px;">Sign Out</a>
+      <div>
+        <a href="/logout?next={{ request.path }}" class="nav-btn" style="border-color: #450a0a; color: #f87171;">Log Out</a>
+      </div>
     </div>
 
     <h1 class="page-title">{{ product.name }}</h1>
-    <p class="page-subtitle">License Status &amp; Package Distribution</p>
 
     {% if is_owned %}
       <div class="panel-box">
-        <div style="font-size: 32px; color: #34d399; margin-bottom: 12px;"><i class="fa-solid fa-circle-check"></i></div>
-        <p style="color: #34d399; font-weight: 600; font-size: 15px; margin-bottom: 4px;">Whitelist Active</p>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">You hold an authorized Parcel license for this module.</p>
-        <button onclick="downloadDirectly()" class="btn-action"><i class="fa-solid fa-download"></i> Download {{ product.file_name }}</button>
+        <p style="color: #4ade80; font-weight: 600; font-size: 14px; margin-bottom: 6px;">Whitelist Verified</p>
+        <p style="font-size: 13px; color: #777777; margin-bottom: 16px;">You own this product on Parcel.</p>
+        <button onclick="downloadDirectly()" class="btn-action">Download {{ product.file_name }}</button>
       </div>
     {% else %}
       <div class="panel-box">
-        <div style="font-size: 32px; color: #f87171; margin-bottom: 12px;"><i class="fa-solid fa-circle-xmark"></i></div>
-        <p style="color: #f87171; font-weight: 600; font-size: 15px; margin-bottom: 4px;">License Not Found</p>
-        <p style="font-size: 13px; color: var(--text-muted);">Account @{{ user.name }} does not own this asset on Parcel.</p>
+        <p style="color: #f87171; font-weight: 600; font-size: 14px; margin-bottom: 6px;">Not Owned</p>
+        <p style="font-size: 13px; color: #777777;">Account @{{ user.name }} does not own this item.</p>
       </div>
     {% endif %}
 
-    <a href="/products" class="btn-action btn-secondary"><i class="fa-solid fa-boxes-stacked"></i> All Products</a>
+    <a href="/products" class="btn-action btn-secondary">All Products</a>
 
   {% else %}
-    <div id="step-1" class="step">
+    <div id="step-1" class="step active">
       <h1 class="page-title">{{ product.name }}</h1>
-      <p class="page-subtitle">Verify your Roblox account to download this product.</p>
-      
+      <p class="description">Enter your Roblox username to verify ownership.</p>
       <div class="form-group">
         <label for="username">Roblox Username</label>
-        <input type="text" id="username" placeholder="e.g. Megamonster8312" autocomplete="off" />
+        <input type="text" id="username" placeholder="" autocomplete="off" />
       </div>
-      <button id="start-btn" onclick="startVerification()">Verify Ownership</button>
-      <a href="/products" class="btn-action btn-secondary"><i class="fa-solid fa-arrow-left"></i> All Products</a>
+      <button id="start-btn" onclick="startVerification()">Generate Code</button>
+      <a href="/products" class="btn-action btn-secondary">All Products</a>
       <div id="step1-status" class="status-badge"></div>
     </div>
 
-    <div id="step-2" class="step" style="display: none;">
-      <h1 class="page-title">Profile Confirmation</h1>
-      <p class="page-subtitle" id="target-account-label">Target Account</p>
-      
+    <div id="step-2" class="step">
+      <h1 class="page-title">Verify Ownership</h1>
+      <p class="description" id="target-account-label">Target Account</p>
       <div class="instructions">
         <ol>
-          <li>Click the box below to copy your temporary token.</li>
-          <li>Paste it into Roblox Profile <b>Settings &rarr; About Me</b>.</li>
-          <li>Save changes on Roblox and press verify below.</li>
+          <li>Click code box to copy phrase.</li>
+          <li>Paste into Roblox Profile <b>Settings &rarr; About Me</b>.</li>
+          <li>Save changes and return here.</li>
         </ol>
       </div>
-      
       <div class="code-box" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
-      <button id="verify-btn" onclick="checkVerification()">Verify Bio &amp; Fetch File</button>
+      <button id="verify-btn" onclick="checkVerification()">Verify Bio</button>
       <button class="btn-secondary" onclick="resetForm()">Cancel</button>
       <div id="step2-status" class="status-badge"></div>
     </div>
 
-    <div id="step-3" class="step" style="display: none; text-align: center;">
-      <div style="font-size: 40px; color: #34d399; margin-bottom: 14px;"><i class="fa-solid fa-circle-check"></i></div>
-      <h1 class="page-title">Verified!</h1>
-      <p class="page-subtitle">License confirmed. Starting your download automatically...</p>
-      <a href="/products" class="btn-action btn-secondary" style="margin-top: 20px;">Return to Dashboard</a>
+    <div id="step-3" class="step">
+      <h1 class="page-title">Verified</h1>
+      <p class="description">Ownership confirmed. Download starting...</p>
+      <a href="/products" class="btn-action btn-secondary">Go to Products Dashboard</a>
     </div>
   {% endif %}
 </div>
@@ -1254,7 +1028,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     }
 
     startBtn.disabled = true;
-    startBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Whitelist...';
+    startBtn.innerText = "Checking Whitelist...";
     statusBox.style.display = 'none';
 
     try {
@@ -1279,16 +1053,15 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       currentUserId = data.user_id;
       currentPhrase = data.phrase;
 
-      document.getElementById('target-account-label').innerText = `@${data.username} (ID: ${data.user_id})`;
+      document.getElementById('target-account-label').innerText = `Target Account: @${data.username} (ID: ${data.user_id})`;
       document.getElementById('phrase-display').innerText = currentPhrase;
 
-      document.getElementById('step-1').style.display = 'none';
-      document.getElementById('step-2').style.display = 'block';
+      switchStep(2);
     } catch (err) {
       showStatus(statusBox, 'Connection timed out or server unavailable.', 'error');
     } finally {
       startBtn.disabled = false;
-      startBtn.innerText = "Verify Ownership";
+      startBtn.innerText = "Generate Code";
     }
   }
 
@@ -1297,7 +1070,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     const verifyBtn = document.getElementById('verify-btn');
 
     verifyBtn.disabled = true;
-    verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Bio...';
+    verifyBtn.innerText = "Checking Bio...";
     statusBox.style.display = 'none';
 
     try {
@@ -1318,10 +1091,9 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       const data = await response.json();
 
       if (data.verified && data.file_data) {
-        document.getElementById('step-2').style.display = 'none';
-        document.getElementById('step-3').style.display = 'block';
+        switchStep(3);
         triggerBlobDownload(data.file_data, data.filename || expectedFileName);
-        setTimeout(() => { window.location.reload(); }, 1600);
+        setTimeout(() => { window.location.reload(); }, 1200);
       } else {
         showStatus(statusBox, data.message || 'Code not found in bio. Please retry.', 'error');
       }
@@ -1329,7 +1101,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       showStatus(statusBox, 'Connection timed out while checking bio.', 'error');
     } finally {
       verifyBtn.disabled = false;
-      verifyBtn.innerText = "Verify Bio & Fetch File";
+      verifyBtn.innerText = "Verify Bio";
     }
   }
 
@@ -1337,8 +1109,13 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     navigator.clipboard.writeText(currentPhrase);
     const box = document.getElementById('phrase-display');
     const original = box.innerText;
-    box.innerText = "COPIED TO CLIPBOARD!";
-    setTimeout(() => { box.innerText = original; }, 1200);
+    box.innerText = "Copied!";
+    setTimeout(() => { box.innerText = original; }, 1000);
+  }
+
+  function switchStep(stepNumber) {
+    document.querySelectorAll('.step').forEach(el => el.classList.remove('active'));
+    document.getElementById(`step-${stepNumber}`).classList.add('active');
   }
 
   function showStatus(element, message, type) {
@@ -1353,9 +1130,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     document.getElementById('username').value = "";
     document.getElementById('step1-status').style.display = 'none';
     document.getElementById('step2-status').style.display = 'none';
-    document.getElementById('step-2').style.display = 'none';
-    document.getElementById('step-3').style.display = 'none';
-    document.getElementById('step-1').style.display = 'block';
+    switchStep(1);
   }
 </script>
 </body>
