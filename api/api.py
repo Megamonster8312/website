@@ -24,16 +24,16 @@ import requests
 
 # ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "mgst_retail_glassmorphism_secret_key_2026")[span_0](start_span)[span_0](end_span)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "mgst_retail_glassmorphism_secret_key_2026")
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))[span_1](start_span)[span_1](end_span)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 FIREBASE_DATABASE_URL = os.environ.get(
     "FIREBASE_DATABASE_URL",
     "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
-)[span_2](start_span)[span_2](end_span)
-FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")[span_3](start_span)[span_3](end_span)
-FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")[span_4](start_span)[span_4](end_span)
+)
+FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
 
 try:
     if not firebase_admin._apps:
@@ -53,30 +53,27 @@ try:
         else:
             firebase_admin.initialize_app(options=options)
 except Exception as e:
-    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)[span_5](start_span)[span_5](end_span)
+    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
 
 # Global Configuration
-PARCEL_API_URL = os.environ.get("PARCEL_API_URL", "https://whitelist.parcelroblox.com/v1/check")[span_6](start_span)[span_6](end_span)
-HARDCODED_PARCEL_HUB_ID = os.environ.get("PARCEL_HUB_ID", "6a78c41a95c5255d426aec2b")[span_7](start_span)[span_7](end_span)
-
-DISCORD_INVITE_URL = "https://discord.gg/NghYfG7TjU"
-CONTACT_EMAIL = "mega@mgst.megamonster8312.win"
+PARCEL_API_URL = os.environ.get("PARCEL_API_URL", "https://whitelist.parcelroblox.com/v1/check")
+HARDCODED_PARCEL_HUB_ID = os.environ.get("PARCEL_HUB_ID", "6a78c41a95c5255d426aec2b")
 
 # Staff Headshot URLs
-MEGA_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-905C900F9D63CEB672F156670DE6A7BD-Png/150/150/AvatarHeadshot/Png/noFilter[span_8](start_span)"[span_8](end_span)
-STEFAN_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-289E0F985F5C66DCDD60E16D3B38D311-Png-Background/150/150/AvatarHeadshot/Webp/noFilter[span_9](start_span)"[span_9](end_span)
+MEGA_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-905C900F9D63CEB672F156670DE6A7BD-Png/150/150/AvatarHeadshot/Png/noFilter"
+STEFAN_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-289E0F985F5C66DCDD60E16D3B38D311-Png-Background/150/150/AvatarHeadshot/Webp/noFilter"
 
 WORDS = [
     "apple", "banana", "robot", "dragon", "galaxy", "rocket", "forest",
     "ocean", "planet", "thunder", "shadow", "castle", "bridge", "silver",
     "golden", "wizard", "falcon", "comet", "island", "crystal", "ember"
-][span_10](start_span)[span_10](end_span)
+]
 
-session_http = requests.Session()[span_11](start_span)[span_11](end_span)
+session_http = requests.Session()
 session_http.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "application/json",
-})[span_12](start_span)[span_12](end_span)
+})
 
 # ─── Firebase Database Layer ──────────────────────────────────────
 def load_data():
@@ -86,690 +83,677 @@ def load_data():
         if data and isinstance(data, dict):
             return data
     except Exception as e:
-        print(f"[Firebase read error] {e}", file=sys.stderr)[span_13](start_span)[span_13](end_span)
+        print(f"[Firebase read error] {e}", file=sys.stderr)
 
-    # Fallback to local data.json if available in repository
-    local_data_file = os.path.join(BASE_DIR, "data.json")[span_14](start_span)[span_14](end_span)
-    if os.path.exists(local_data_file):[span_15](start_span)[span_15](end_span)
+    local_data_file = os.path.join(BASE_DIR, "data.json")
+    if os.path.exists(local_data_file):
         try:
             with open(local_data_file, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception as err:
-            print(f"[Local data.json read error] {err}", file=sys.stderr)[span_16](start_span)[span_16](end_span)
-    return {}[span_17](start_span)[span_17](end_span)
+            print(f"[Local data.json read error] {err}", file=sys.stderr)
+    return {}
 
 def load_products():
-    data = load_data()[span_18](start_span)[span_18](end_span)
-    return data.get("products", {})[span_19](start_span)[span_19](end_span)
+    data = load_data()
+    return data.get("products", {})
 
 def check_blacklist(user_id: int, username: str) -> tuple[bool, str]:
-    data = load_data()[span_20](start_span)[span_20](end_span)
-    blacklist = data.get("blacklist", {})[span_21](start_span)[span_21](end_span)
+    data = load_data()
+    blacklist = data.get("blacklist", {})
 
-    blacklisted_users = blacklist.get("users", [])[span_22](start_span)[span_22](end_span)
-    for entry in blacklisted_users:[span_23](start_span)[span_23](end_span)
-        if str(entry).lower() in (str(user_id).lower(), username.lower()):[span_24](start_span)[span_24](end_span)
-            return True, f"Access Denied: Your account (@{username}) is blacklisted.[span_25](start_span)"[span_25](end_span)
+    blacklisted_users = blacklist.get("users", [])
+    for entry in blacklisted_users:
+        if str(entry).lower() in (str(user_id).lower(), username.lower()):
+            return True, f"Access Denied: Your account (@{username}) is blacklisted."
 
-    blacklisted_groups = blacklist.get("groups", [])[span_26](start_span)[span_26](end_span)
-    if blacklisted_groups:[span_27](start_span)[span_27](end_span)
+    blacklisted_groups = blacklist.get("groups", [])
+    if blacklisted_groups:
         try:
-            url = f"https://groups.roblox.com/v2/users/{user_id}/groups/roles[span_28](start_span)"[span_28](end_span)
-            res = session_http.get(url, timeout=(4, 4))[span_29](start_span)[span_29](end_span)
-            if res.status_code == 200:[span_30](start_span)[span_30](end_span)
-                user_groups = res.json().get("data", [])[span_31](start_span)[span_31](end_span)
+            url = f"https://groups.roblox.com/v2/users/{user_id}/groups/roles"
+            res = session_http.get(url, timeout=(4, 4))
+            if res.status_code == 200:
+                user_groups = res.json().get("data", [])
                 user_group_map = {
                     g["group"]["id"]: g["group"]["name"]
                     for g in user_groups
                     if "group" in g
-                }[span_32](start_span)[span_32](end_span)
+                }
 
-                for bg in blacklisted_groups:[span_33](start_span)[span_33](end_span)
-                    bg_id = bg.get("group_id")[span_34](start_span)[span_34](end_span)
-                    if bg_id in user_group_map:[span_35](start_span)[span_35](end_span)
+                for bg in blacklisted_groups:
+                    bg_id = bg.get("group_id")
+                    if bg_id in user_group_map:
                         excluded = [
                             str(e).lower() for e in bg.get("excluded_users", [])
-                        ][span_36](start_span)[span_36](end_span)
+                        ]
                         if (
                             str(user_id).lower() not in excluded
                             and username.lower() not in excluded
-                        ):[span_37](start_span)[span_37](end_span)
-                            group_name = user_group_map[bg_id][span_38](start_span)[span_38](end_span)
+                        ):
+                            group_name = user_group_map[bg_id]
                             return (
                                 True,
                                 f"Access Denied: You are blacklisted due to membership in group '{group_name}'.",
-                            )[span_39](start_span)[span_39](end_span)
+                            )
         except Exception as e:
-            print(f"[Error checking group blacklist] {e}", file=sys.stderr)[span_40](start_span)[span_40](end_span)
+            print(f"[Error checking group blacklist] {e}", file=sys.stderr)
 
-    return False, "[span_41](start_span)"[span_41](end_span)
+    return False, ""
 
 def check_parcel_whitelist(product_id: str, user_id: int) -> bool:
-    if not product_id:[span_42](start_span)[span_42](end_span)
-        return False[span_43](start_span)[span_43](end_span)
+    if not product_id:
+        return False
     params = {
         "hubID": HARDCODED_PARCEL_HUB_ID,
         "productID": product_id,
         "robloxID": user_id,
-    }[span_44](start_span)[span_44](end_span)
+    }
     try:
-        res = session_http.get(PARCEL_API_URL, params=params, timeout=(4, 4))[span_45](start_span)[span_45](end_span)
-        if res.status_code == 200:[span_46](start_span)[span_46](end_span)
-            data = res.json()[span_47](start_span)[span_47](end_span)
-            return bool(data.get("details", {}).get("owned", False))[span_48](start_span)[span_48](end_span)
-        print(f"[Parcel API] HTTP {res.status_code}", file=sys.stderr)[span_49](start_span)[span_49](end_span)
+        res = session_http.get(PARCEL_API_URL, params=params, timeout=(4, 4))
+        if res.status_code == 200:
+            data = res.json()
+            return bool(data.get("details", {}).get("owned", False))
+        print(f"[Parcel API] HTTP {res.status_code}", file=sys.stderr)
     except Exception as e:
-        print(f"[Parcel API Error] {e}", file=sys.stderr)[span_50](start_span)[span_50](end_span)
-    return False[span_51](start_span)[span_51](end_span)
+        print(f"[Parcel API Error] {e}", file=sys.stderr)
+    return False
 
 def generate_phrase(word_count: int = 6) -> str:
-    return " ".join(random.sample(WORDS, word_count))[span_52](start_span)[span_52](end_span)
+    return " ".join(random.sample(WORDS, word_count))
 
 def get_roblox_user(username: str) -> dict | None:
-    url = "https://users.roblox.com/v1/usernames/users[span_53](start_span)"[span_53](end_span)
-    payload = {"usernames": [username], "excludeBannedUsers": False}[span_54](start_span)[span_54](end_span)
+    url = "https://users.roblox.com/v1/usernames/users"
+    payload = {"usernames": [username], "excludeBannedUsers": False}
     try:
-        res = session_http.post(url, json=payload, timeout=(4, 4))[span_55](start_span)[span_55](end_span)
-        if res.status_code == 200:[span_56](start_span)[span_56](end_span)
-            data = res.json().get("data", [])[span_57](start_span)[span_57](end_span)
-            if data:[span_58](start_span)[span_58](end_span)
-                return {"id": data[0]["id"], "name": data[0]["name"]}[span_59](start_span)[span_59](end_span)
+        res = session_http.post(url, json=payload, timeout=(4, 4))
+        if res.status_code == 200:
+            data = res.json().get("data", [])
+            if data:
+                return {"id": data[0]["id"], "name": data[0]["name"]}
     except Exception as e:
-        print(f"[Error fetching Roblox user] {e}", file=sys.stderr)[span_60](start_span)[span_60](end_span)
-    return None[span_61](start_span)[span_61](end_span)
+        print(f"[Error fetching Roblox user] {e}", file=sys.stderr)
+    return None
 
 def get_roblox_bio(user_id: int) -> str | None:
-    url = f"https://users.roblox.com/v1/users/{user_id}[span_62](start_span)"[span_62](end_span)
+    url = f"https://users.roblox.com/v1/users/{user_id}"
     try:
-        res = session_http.get(url, timeout=(4, 4))[span_63](start_span)[span_63](end_span)
-        if res.status_code == 200:[span_64](start_span)[span_64](end_span)
-            return res.json().get("description", "")[span_65](start_span)[span_65](end_span)
+        res = session_http.get(url, timeout=(4, 4))
+        if res.status_code == 200:
+            return res.json().get("description", "")
     except Exception as e:
-        print(f"[Error fetching Roblox bio] {e}", file=sys.stderr)[span_66](start_span)[span_66](end_span)
-    return None[span_67](start_span)[span_67](end_span)
+        print(f"[Error fetching Roblox bio] {e}", file=sys.stderr)
+    return None
 
 def get_roblox_avatar(user_id: int) -> str:
-    url = f"https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={user_id}&size=150x150&format=Png&isCircular=true[span_68](start_span)"[span_68](end_span)
+    url = f"https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={user_id}&size=150x150&format=Png&isCircular=true"
     try:
-        res = session_http.get(url, timeout=(4, 4))[span_69](start_span)[span_69](end_span)
-        if res.status_code == 200:[span_70](start_span)[span_70](end_span)
-            data = res.json().get("data", [])[span_71](start_span)[span_71](end_span)
-            if data and "imageUrl" in data[0]:[span_72](start_span)[span_72](end_span)
-                return data[0]["imageUrl"][span_73](start_span)[span_73](end_span)
+        res = session_http.get(url, timeout=(4, 4))
+        if res.status_code == 200:
+            data = res.json().get("data", [])
+            if data and "imageUrl" in data[0]:
+                return data[0]["imageUrl"]
     except Exception as e:
-        print(f"[Error fetching avatar] {e}", file=sys.stderr)[span_74](start_span)[span_74](end_span)
-    return "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png[span_75](start_span)"[span_75](end_span)
+        print(f"[Error fetching avatar] {e}", file=sys.stderr)
+    return "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png"
 
 def get_file_payload_base64(file_name: str):
     possible_paths = [
         os.path.join(BASE_DIR, file_name),
         os.path.join(BASE_DIR, "static", file_name),
         os.path.join(BASE_DIR, "assets", file_name)
-    ][span_76](start_span)[span_76](end_span)
-    for path in possible_paths:[span_77](start_span)[span_77](end_span)
-        if os.path.exists(path):[span_78](start_span)[span_78](end_span)
-            with open(path, "rb") as f:[span_79](start_span)[span_79](end_span)
-                return base64.b64encode(f.read()).decode("utf-8")[span_80](start_span)[span_80](end_span)
-    return None[span_81](start_span)[span_81](end_span)
+    ]
+    for path in possible_paths:
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                return base64.b64encode(f.read()).decode("utf-8")
+    return None
 
-# ─── Template Layers (Completely Redesigned UI) ─────────────────
-BASE_LAYOUT = f"""
+# ─── Template Layers ─────────────────────────────────────────────
+BASE_LAYOUT = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{{{ title or "MGST Retail" }}}}</title>
+<title>{{ title or "MGST Retail" }}</title>
 
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 
-<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/simple-icons-font@v16/font/simple-icons.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+
 <style>
-:root {{
-  --bg-main: #050507;
-  --panel-bg: rgba(16, 16, 22, 0.72);
+:root {
+  --bg-dark: #07090e;
+  --panel-bg: rgba(13, 17, 24, 0.72);
   --panel-border: rgba(255, 255, 255, 0.08);
-  --panel-border-hover: rgba(255, 255, 255, 0.18);
-  --panel-subtle: rgba(255, 255, 255, 0.03);
+  --card-bg: rgba(18, 24, 38, 0.55);
+  --card-border: rgba(255, 255, 255, 0.06);
+  --accent-cyan: #06b6d4;
+  --accent-blue: #3b82f6;
+  --accent-glow: rgba(6, 182, 212, 0.25);
   --text-main: #f3f4f6;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
-  --accent-cyan: #38bdf8;
-  --accent-indigo: #6366f1;
-  --accent-emerald: #10b981;
-  --accent-rose: #f43f5e;
-  --glow-cyan: rgba(56, 189, 248, 0.15);
-}}
+  --text-muted: #9ca3af;
+  --text-dim: #6b7280;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+}
 
-* {{
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  -webkit-font-smoothing: antialiased;
-}}
+* { box-sizing: border-box; margin: 0; padding: 0; }
 
-body {{
-  background-color: var(--bg-main);
-  background-image: 
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.22), transparent 70%),
-    radial-gradient(circle at 10% 90%, rgba(56, 189, 248, 0.08), transparent 45%),
-    radial-gradient(circle at 90% 80%, rgba(168, 85, 247, 0.08), transparent 45%);
-  background-attachment: fixed;
+body {
+  background-color: var(--bg-dark);
   color: var(--text-main);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', -apple-system, sans-serif;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 100px;
-  padding-bottom: 70px;
   position: relative;
   overflow-x: hidden;
-}}
+  padding: 100px 20px 40px;
+}
 
-/* Top Navbar */
-.navbar {{
+/* Ambient Background Glow */
+.bg-glow-1 {
   position: fixed;
-  top: 16px;
+  top: -120px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 700px;
+  height: 380px;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, rgba(6, 182, 212, 0.08) 45%, transparent 70%);
+  filter: blur(80px);
+  z-index: 0;
+  pointer-events: none;
+}
+.bg-glow-2 {
+  position: fixed;
+  bottom: 0;
+  right: 10%;
+  width: 450px;
+  height: 300px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, transparent 70%);
+  filter: blur(90px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Navigation Bar */
+.topbar {
+  position: fixed;
+  top: 14px;
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 32px);
-  max-width: 960px;
-  height: 60px;
-  background: rgba(10, 10, 15, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  max-width: 900px;
+  height: 56px;
+  background: rgba(13, 17, 24, 0.8);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--panel-border);
-  border-radius: 20px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
+  padding: 0 16px;
   z-index: 1000;
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
-}}
-
-.nav-brand {{
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+}
+.brand {
   display: flex;
   align-items: center;
   gap: 10px;
   text-decoration: none;
-  color: #ffffff;
+  color: #fff;
+  font-family: 'Space Grotesk', sans-serif;
   font-weight: 700;
   font-size: 16px;
-  letter-spacing: -0.4px;
-}}
-.nav-brand-badge {{
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo));
-  box-shadow: 0 0 12px var(--accent-cyan);
-}}
-
-.nav-links {{
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}}
-
-.nav-item {{
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-decoration: none;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: transparent;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}}
-.nav-item:hover {{
-  color: #ffffff;
-  background: var(--panel-subtle);
-  border-color: var(--panel-border);
-}}
-.nav-item.highlight {{
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}}
-.nav-item.highlight:hover {{
-  background: rgba(255, 255, 255, 0.14);
-}}
-
-.nav-user-pill {{
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 30px;
-  padding: 4px 12px 4px 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #fff;
-  text-decoration: none;
-  transition: all 0.2s ease;
-}}
-.nav-user-pill:hover {{
-  border-color: var(--panel-border-hover);
-  background: rgba(255, 255, 255, 0.1);
-}}
-.nav-user-pill img {{
+  letter-spacing: -0.3px;
+}
+.brand-badge {
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
   width: 24px;
   height: 24px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}}
-
-/* Main Card Shell */
-.app-container {{
-  width: calc(100% - 32px);
-  max-width: 580px;
-  background: var(--panel-bg);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--panel-border);
-  border-radius: 24px;
-  padding: 36px 32px;
-  box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.8),
-              inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
-  position: relative;
-  z-index: 10;
-}}
-
-.app-container::before {{
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 25%;
-  right: 25%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-}}
-
-h1.hero-title {{
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.6px;
-  color: #ffffff;
-  margin-bottom: 6px;
-  text-align: center;
-  background: linear-gradient(135deg, #ffffff 40%, #94a3b8);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}}
-
-p.hero-subtitle {{
-  font-size: 14px;
-  color: var(--text-muted);
-  text-align: center;
-  margin-bottom: 28px;
-  line-height: 1.5;
-}}
-
-.section-tag {{
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1.2px;
-  color: var(--text-dim);
-  margin-bottom: 12px;
+  color: #050811;
+}
+
+.nav-links {
   display: flex;
   align-items: center;
   gap: 6px;
-}}
-.section-tag::after {{
-  content: '';
+}
+.nav-btn {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 7px 13px;
+  border-radius: 999px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.nav-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+}
+.nav-btn.primary {
+  background: linear-gradient(135deg, #ffffff, #e5e7eb);
+  color: #0a0e17;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(255, 255, 255, 0.15);
+}
+.nav-btn.primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(255, 255, 255, 0.25);
+  color: #000;
+}
+.nav-btn.user-pill {
+  padding: 4px 12px 4px 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-border);
+}
+.nav-btn.user-pill img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+/* Base Wrapper */
+.wrapper {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 580px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-lg);
+  padding: 36px 32px;
+  box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: fadeIn 0.35s ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+h1.page-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  text-align: center;
+  color: #ffffff;
+  margin-bottom: 6px;
+  letter-spacing: -0.5px;
+}
+.page-subtitle {
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  margin-bottom: 26px;
+}
+
+h2.section-header {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dim);
+  margin: 24px 0 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h2.section-header::after {
+  content: "";
   flex: 1;
   height: 1px;
   background: var(--panel-border);
-}}
+}
 
-/* Form Controls */
-.input-wrapper {{
-  margin-bottom: 20px;
-}}
-.input-label {{
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
+p.description {
   color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* Forms & Inputs */
+.form-group { margin-bottom: 18px; }
+label {
+  display: block;
   margin-bottom: 8px;
-}}
-.custom-input {{
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+input[type="text"] {
   width: 100%;
-  padding: 14px 16px;
-  background: rgba(0, 0, 0, 0.4);
+  padding: 13px 16px;
+  background: rgba(8, 11, 17, 0.8);
   border: 1px solid var(--panel-border);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   color: #ffffff;
   font-size: 14.5px;
   font-family: inherit;
   outline: none;
   transition: all 0.2s ease;
-}}
-.custom-input:focus {{
+}
+input[type="text"]:focus {
   border-color: var(--accent-cyan);
-  box-shadow: 0 0 0 3px var(--glow-cyan);
-  background: rgba(0, 0, 0, 0.6);
-}}
+  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.15);
+  background: rgba(10, 14, 22, 0.95);
+}
 
 /* Buttons */
-.btn-primary {{
+button, .btn-action {
   width: 100%;
-  padding: 14px 20px;
-  background: #ffffff;
-  color: #050507;
-  border: 1px solid #ffffff;
-  border-radius: 14px;
+  padding: 13px 18px;
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+  color: #ffffff;
+  border: none;
+  border-radius: var(--radius-md);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  text-decoration: none;
-  font-family: inherit;
-}}
-.btn-primary:hover {{
-  background: #e2e8f0;
+  box-shadow: 0 8px 20px -4px var(--accent-glow);
+}
+button:hover, .btn-action:hover {
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px -6px rgba(255, 255, 255, 0.3);
-}}
-.btn-primary:disabled {{
-  background: rgba(255, 255, 255, 0.08);
-  border-color: transparent;
+  filter: brightness(1.1);
+  box-shadow: 0 10px 24px -2px var(--accent-glow);
+}
+button:active, .btn-action:active {
+  transform: translateY(0);
+}
+button:disabled {
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-dim);
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-}}
-
-.btn-ghost {{
-  width: 100%;
-  padding: 12px 18px;
-  background: var(--panel-subtle);
-  color: var(--text-muted);
+  filter: none;
   border: 1px solid var(--panel-border);
-  border-radius: 14px;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-decoration: none;
+}
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+  color: var(--text-muted);
+  box-shadow: none;
   margin-top: 10px;
-  font-family: inherit;
-}}
-.btn-ghost:hover {{
-  background: rgba(255, 255, 255, 0.07);
+}
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.06);
   color: #ffffff;
-  border-color: var(--panel-border-hover);
-}}
+  box-shadow: none;
+  filter: none;
+}
 
-/* Interactive Code Box */
-.interactive-code {{
-  background: #020204;
-  border: 1px dashed rgba(56, 189, 248, 0.3);
-  border-radius: 14px;
+/* Verification Code Block */
+.code-box {
+  position: relative;
+  background: rgba(6, 9, 14, 0.9);
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  border-radius: var(--radius-md);
   padding: 16px;
   margin: 18px 0;
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 15px;
   font-weight: 600;
   color: var(--accent-cyan);
-  cursor: pointer;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 15px;
   user-select: all;
+  cursor: pointer;
   transition: all 0.2s ease;
-  position: relative;
-}}
-.interactive-code:hover {{
+  box-shadow: inset 0 2px 6px rgba(0,0,0,0.6);
+}
+.code-box:hover {
   border-color: var(--accent-cyan);
-  background: rgba(56, 189, 248, 0.03);
-}}
+  background: rgba(8, 13, 22, 0.95);
+}
 
-/* Instructions */
-.guide-box {{
+.instructions {
   background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--panel-border);
-  border-radius: 14px;
-  padding: 16px 20px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
   font-size: 13px;
   color: var(--text-muted);
+  margin-bottom: 18px;
   line-height: 1.6;
-  margin-bottom: 20px;
-}}
-.guide-box ol {{
-  padding-left: 18px;
-}}
-.guide-box li {{
-  margin-bottom: 6px;
-}}
-.guide-box b {{
-  color: #fff;
-}}
+}
+.instructions ol { padding-left: 18px; }
+.instructions li { margin-bottom: 6px; }
+.instructions li:last-child { margin-bottom: 0; }
+.instructions b { color: var(--text-main); font-weight: 600; }
 
-/* Status Toasts */
-.status-pill {{
+.status-badge {
   margin-top: 16px;
   padding: 12px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 13px;
-  font-weight: 500;
   text-align: center;
   display: none;
-  line-height: 1.4;
-}}
-.status-pill.error {{
+  font-weight: 500;
+  animation: fadeIn 0.2s ease;
+}
+.status-badge.error {
   display: block;
-  background: rgba(244, 63, 94, 0.1);
-  color: #fda4af;
-  border: 1px solid rgba(244, 63, 94, 0.3);
-}}
-.status-pill.success {{
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+.status-badge.success {
   display: block;
   background: rgba(16, 185, 129, 0.1);
-  color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.3);
-}}
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
 
-/* Footer Watermark */
-.site-footer {{
+.watermark {
   position: fixed;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 18px;
+  left: 20px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  background: rgba(13, 17, 24, 0.7);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--panel-border);
+  padding: 6px 12px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 1000;
+  user-select: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: rgba(10, 10, 15, 0.75);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--panel-border);
-  border-radius: 30px;
-  padding: 6px 16px;
-  font-size: 12px;
-  color: var(--text-dim);
-  z-index: 999;
-  pointer-events: auto;
-}}
-.site-footer a {{
-  color: var(--text-muted);
-  text-decoration: none;
-  transition: color 0.15s ease;
-}}
-.site-footer a:hover {{
-  color: var(--accent-cyan);
-}}
-
-@media (max-width: 640px) {{
-  .navbar {{
-    width: calc(100% - 24px);
-    padding: 0 12px;
-  }}
-  .app-container {{
-    width: calc(100% - 24px);
-    padding: 24px 20px;
-  }}
-  .nav-item span.label-text {{
-    display: none;
-  }}
-}}
+  gap: 6px;
+}
+.watermark span {
+  width: 6px;
+  height: 6px;
+  background: #10b981;
+  border-radius: 50%;
+  display: inline-block;
+}
 </style>
 </head>
 <body>
 
-<nav class="navbar">
-  <a href="/" class="nav-brand">
-    <div class="nav-brand-badge"></div>
-    <span>MGST Retail</span>
+<div class="bg-glow-1"></div>
+<div class="bg-glow-2"></div>
+
+<div class="topbar">
+  <a href="/" class="brand">
+    <div class="brand-badge">M</div>
+    MGST Retail
   </a>
   <div class="nav-links">
-    <a href="/" class="nav-item"><i class="si si-home"></i> <span class="label-text">Home</span></a>
-    <a href="/products" class="nav-item"><i class="si si-cube"></i> <span class="label-text">Products</span></a>
-    <a href="{DISCORD_INVITE_URL}" target="_blank" class="nav-item" style="color: #818cf8;"><i class="si si-discord"></i> <span class="label-text">Discord</span></a>
-    <a href="mailto:{CONTACT_EMAIL}" class="nav-item" style="color: var(--accent-cyan);"><i class="si si-gmail"></i> <span class="label-text">Support</span></a>
-    {{% if session.get('user') %}}
-      <a href="/products" class="nav-user-pill">
-        <img src="{{{{ session.get('user').avatar_url }}}}" alt="Avatar">
-        <span>@{{{{ session.get('user').name }}}}</span>
+    <a href="/" class="nav-btn"><i class="fa-solid fa-house"></i> Home</a>
+    <a href="/products" class="nav-btn"><i class="fa-solid fa-box-archive"></i> Products</a>
+    <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="nav-btn" style="color: #818cf8;"><i class="fa-brands fa-discord"></i> Discord</a>
+    <a href="mailto:mega@mgst.megamonster8312.win" class="nav-btn"><i class="fa-regular fa-envelope"></i> Email</a>
+    {% if session.get('user') %}
+      <a href="/products" class="nav-btn user-pill">
+        <img src="{{ session.get('user').avatar_url }}" alt="avatar">
+        <span>@{{ session.get('user').name }}</span>
       </a>
-    {{% else %}}
-      <a href="/products" class="nav-item highlight">Login</a>
-    {{% endif %}}
+    {% else %}
+      <a href="/products" class="nav-btn primary">Login</a>
+    {% endif %}
   </div>
-</nav>
-
-<div class="site-footer">
-  <span>vibecoded with care</span>
-  <span>&bull;</span>
-  <a href="mailto:{CONTACT_EMAIL}">{CONTACT_EMAIL}</a>
 </div>
+
+<div class="watermark"><span></span> Systems Nominal</div>
 """
 
-LANDING_HTML = BASE_LAYOUT + f"""
+LANDING_HTML = BASE_LAYOUT + """
 <style>
-.staff-grid {{
+.staff-grid {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 24px;
-}}
-.staff-tile {{
+  margin-bottom: 8px;
+}
+.staff-card {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: var(--panel-subtle);
-  border: 1px solid var(--panel-border);
-  border-radius: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
   padding: 12px 16px;
   transition: all 0.2s ease;
-}}
-.staff-tile:hover {{
-  border-color: var(--panel-border-hover);
-  background: rgba(255, 255, 255, 0.05);
-}}
-.staff-avatar {{
+}
+.staff-card:hover {
+  background: rgba(25, 33, 50, 0.6);
+  border-color: rgba(255, 255, 255, 0.1);
+  transform: translateX(2px);
+}
+.staff-card img {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   background: #000;
-  object-fit: cover;
-}}
-.staff-details h4 {{
+}
+.staff-meta h4 {
   font-size: 14.5px;
-  font-weight: 700;
-  color: #ffffff;
-}}
-.staff-details p {{
-  font-size: 12.5px;
-  color: var(--text-dim);
-}}
-
-.contact-card {{
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.08), rgba(99, 102, 241, 0.04));
-  border: 1px solid rgba(56, 189, 248, 0.2);
-  border-radius: 16px;
-  padding: 16px;
-  margin-bottom: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}}
-.contact-meta p {{
+  font-weight: 600;
+  color: var(--text-main);
+}
+.staff-meta p {
   font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  font-weight: 600;
-}}
-.contact-meta a {{
-  font-size: 13.5px;
-  color: var(--accent-cyan);
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.contact-card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+.contact-item {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
   text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: all 0.2s ease;
+}
+.contact-item:hover {
+  border-color: var(--accent-cyan);
+  background: rgba(25, 33, 50, 0.6);
+}
+.contact-item i {
+  font-size: 18px;
+  margin-bottom: 4px;
+}
+.contact-item .label {
+  font-size: 11px;
   font-weight: 600;
-}}
-.contact-meta a:hover {{
-  text-decoration: underline;
-}}
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+}
+.contact-item .value {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 </style>
 
-<div class="app-container">
-  <h1 class="hero-title">MGST Retail</h1>
-  <p class="hero-subtitle">High-fidelity Point of Sale (POS) and retail management systems crafted for Roblox experiences.</p>
+<div class="wrapper">
+  <h1 class="page-title">MGST Retail</h1>
+  <p class="page-subtitle">Next-generation retail solutions and systems for Roblox.</p>
 
-  <div class="section-tag">Direct Inquiries</div>
-  <div class="contact-card">
-    <div class="contact-meta">
-      <p>Official Contact</p>
-      <a href="mailto:{CONTACT_EMAIL}">{CONTACT_EMAIL}</a>
+  <h2 class="section-header">About</h2>
+  <p class="description">We engineer modern, secure, and reliable Retail Point-of-Sale architecture and tooling for Roblox developers.</p>
+
+  <h2 class="section-header">Staff Team</h2>
+  <div class="staff-grid">
+    <div class="staff-card">
+      <img src="{{ mega_avatar }}" alt="Mega">
+      <div class="staff-meta">
+        <h4>Mega (Megamonster8312)</h4>
+        <p>Founder &amp; Lead Architect</p>
+      </div>
     </div>
-    <a href="{DISCORD_INVITE_URL}" target="_blank" class="nav-item" style="background: rgba(99, 102, 241, 0.2); color: #fff; border: 1px solid rgba(99, 102, 241, 0.4);">
-      <i class="si si-discord"></i> Join Discord
+    <div class="staff-card">
+      <img src="{{ stefan_avatar }}" alt="Stefan">
+      <div class="staff-meta">
+        <h4>stefan (stefan_2562)</h4>
+        <p>Co-Owner &amp; Developer</p>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="section-header">Support &amp; Inquiries</h2>
+  <div class="contact-card">
+    <a href="mailto:mega@mgst.megamonster8312.win" class="contact-item">
+      <i class="fa-regular fa-envelope" style="color: var(--accent-cyan);"></i>
+      <span class="label">Direct Email</span>
+      <span class="value">mega@mgst.megamonster8312.win</span>
+    </a>
+    <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="contact-item">
+      <i class="fa-brands fa-discord" style="color: #818cf8;"></i>
+      <span class="label">Community Hub</span>
+      <span class="value">discord.gg/NghYfG7TjU</span>
     </a>
   </div>
 
-  <div class="section-tag">Leadership</div>
-  <div class="staff-grid">
-    <div class="staff-tile">
-      <img src="{{{{ mega_avatar }}}}" alt="Mega" class="staff-avatar">
-      <div class="staff-details">
-        <h4>Mega (Megamonster8312)</h4>
-        <p>Founder & Lead Developer</p>
-      </div>
-    </div>
-    <div class="staff-tile">
-      <img src="{{{{ stefan_avatar }}}}" alt="stefan" class="staff-avatar">
-      <div class="staff-details">
-        <h4>stefan (stefan_2562)</h4>
-        <p>Co-Owner & Operations</p>
-      </div>
-    </div>
-  </div>
-
-  <a href="/products" class="btn-primary">
-    <span>Access Products Portal</span>
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-  </a>
+  <a href="/products" class="btn-action">Browse Products <i class="fa-solid fa-arrow-right"></i></a>
 </div>
 </body>
 </html>
@@ -777,131 +761,150 @@ LANDING_HTML = BASE_LAYOUT + f"""
 
 PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
 <style>
-.user-profile-strip {
+.header-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--panel-subtle);
-  border: 1px solid var(--panel-border);
-  border-radius: 16px;
-  padding: 12px 18px;
   margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--panel-border);
 }
-.user-info-side {
+.user-card {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.user-avatar-big {
-  width: 48px;
-  height: 48px;
+.avatar-img {
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   background: #000;
 }
-.user-details h3 {
-  font-size: 15px;
-  font-weight: 700;
+.user-meta h3 {
+  font-size: 14.5px;
+  font-weight: 600;
   color: #fff;
 }
-.user-details p {
+.user-meta p {
   font-size: 12px;
   color: var(--text-dim);
 }
 
-.product-row {
+.product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+.product-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--panel-subtle);
-  border: 1px solid var(--panel-border);
-  border-radius: 16px;
-  padding: 16px 20px;
-  margin-bottom: 12px;
+  gap: 14px;
   transition: all 0.2s ease;
-  gap: 12px;
-  flex-wrap: wrap;
 }
-.product-row:hover {
-  border-color: var(--panel-border-hover);
-  background: rgba(255, 255, 255, 0.05);
+.product-card:hover {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(22, 30, 48, 0.6);
 }
-.product-meta h4 {
+.product-info h4 {
   font-size: 15px;
-  font-weight: 700;
-  color: #fff;
-  margin-bottom: 3px;
+  font-weight: 600;
+  color: #ffffff;
+  margin-bottom: 4px;
 }
-.product-meta p {
-  font-size: 12px;
+.product-info p {
+  font-size: 12.5px;
   color: var(--text-dim);
   font-family: 'JetBrains Mono', monospace;
 }
-
-.pill-badge {
+.product-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.badge {
   padding: 5px 12px;
-  border-radius: 30px;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.pill-owned {
-  background: rgba(16, 185, 129, 0.15);
+.badge-owned {
+  background: rgba(16, 185, 129, 0.12);
   color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.25);
 }
-.pill-unowned {
-  background: rgba(244, 63, 94, 0.12);
-  color: #fb7185;
-  border: 1px solid rgba(244, 63, 94, 0.3);
+.badge-unowned {
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.25);
 }
-
-.btn-download {
-  padding: 7px 16px;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #000;
-  font-size: 13px;
-  font-weight: 700;
+.btn-download-sm {
+  padding: 8px 16px;
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
   border: none;
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.2s ease;
+  font-family: inherit;
+  transition: all 0.15s ease;
 }
-.btn-download:hover {
-  opacity: 0.9;
+.btn-download-sm:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+.btn-logout {
+  font-size: 12px;
+  padding: 6px 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border-radius: 999px;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+.btn-logout:hover {
+  background: rgba(239, 68, 68, 0.15);
 }
 </style>
 
-<div class="app-container" style="max-width: 640px;">
-  <div class="user-profile-strip">
-    <div class="user-info-side">
-      <img src="{{ user.avatar_url }}" alt="Avatar" class="user-avatar-big">
-      <div class="user-details">
+<div class="wrapper" style="max-width: 640px;">
+  <div class="header-row">
+    <div class="user-card">
+      <img src="{{ user.avatar_url }}" alt="Roblox Avatar" class="avatar-img">
+      <div class="user-meta">
         <h3>@{{ user.name }}</h3>
-        <p>Roblox ID &bull; {{ user.id }}</p>
+        <p>Roblox ID: {{ user.id }}</p>
       </div>
     </div>
-    <a href="/logout" class="nav-item" style="color: #f87171; border-color: rgba(244, 63, 94, 0.2); background: rgba(244, 63, 94, 0.05);">
-      Log Out
-    </a>
+    <a href="/logout" class="btn-logout"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out</a>
   </div>
 
-  <div class="section-tag">Authorized Deliverables</div>
+  <h2 class="section-header">Accessible Assets</h2>
 
-  <div class="products-container">
+  <div class="product-list">
     {% for p in products %}
-      <div class="product-row">
-        <div class="product-meta">
+      <div class="product-card">
+        <div class="product-info">
           <h4>{{ p.name }}</h4>
           <p>/files/{{ p.slug }}</p>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px;">
+        <div class="product-status">
           {% if p.owned %}
-            <span class="pill-badge pill-owned">Owned</span>
-            <button class="btn-download" onclick="downloadProduct('{{ p.slug }}')">Download</button>
+            <span class="badge badge-owned"><i class="fa-solid fa-circle-check"></i> Owned</span>
+            <button class="btn-download-sm" onclick="downloadProduct('{{ p.slug }}')"><i class="fa-solid fa-download"></i> Get</button>
           {% else %}
-            <span class="pill-badge pill-unowned">Locked</span>
+            <span class="badge badge-unowned"><i class="fa-solid fa-lock"></i> Locked</span>
           {% endif %}
         </div>
       </div>
@@ -931,10 +934,10 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
       } else {
-        alert(data.error || "Failed to download asset.");
+        alert(data.error || "Failed to download file.");
       }
     } catch(err) {
-      alert("Network exception occurred while requesting payload.");
+      alert("Error downloading file from server.");
     }
   }
 </script>
@@ -943,38 +946,36 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
 """
 
 VERIFY_GATE_HTML = BASE_LAYOUT + """
-<div class="app-container">
-  <div id="step-1" class="step active">
-    <h1 class="hero-title">Account Login</h1>
-    <p class="hero-subtitle">Verify your Roblox account to validate whitelist permissions and retrieve downloads.</p>
+<div class="wrapper">
+  <div id="step-1" class="step">
+    <h1 class="page-title">Roblox Authentication</h1>
+    <p class="page-subtitle">Verify your Roblox account to validate Parcel licenses.</p>
     
-    <div class="input-wrapper">
-      <label class="input-label" for="username">Roblox Username</label>
-      <input type="text" id="username" class="custom-input" placeholder="e.g. builderman" autocomplete="off" />
+    <div class="form-group">
+      <label for="username">Roblox Username</label>
+      <input type="text" id="username" placeholder="e.g. Megamonster8312" autocomplete="off" />
     </div>
-
-    <button id="start-btn" class="btn-primary" onclick="startVerification()">Generate Verification Token</button>
-    <a href="/" class="btn-ghost">Back to Overview</a>
-    <div id="step1-status" class="status-pill"></div>
+    <button id="start-btn" onclick="startVerification()">Generate Verification Key</button>
+    <a href="/" class="btn-action btn-secondary"><i class="fa-solid fa-arrow-left"></i> Return Home</a>
+    <div id="step1-status" class="status-badge"></div>
   </div>
 
   <div id="step-2" class="step" style="display: none;">
-    <h1 class="hero-title">Confirm Profile</h1>
-    <p class="hero-subtitle" id="target-account-label">Target Account</p>
+    <h1 class="page-title">Profile Confirmation</h1>
+    <p class="page-subtitle" id="target-account-label">Target Account</p>
     
-    <div class="guide-box">
+    <div class="instructions">
       <ol>
-        <li>Click the code phrase below to copy it.</li>
-        <li>Paste it anywhere in your Roblox <b>About Me / Bio</b>.</li>
-        <li>Save changes on Roblox, then click verify.</li>
+        <li>Click the code box below to copy the unique phrase.</li>
+        <li>Paste it into your Roblox <b>Settings &rarr; About &rarr; About Me</b>.</li>
+        <li>Save changes and return here to complete verification.</li>
       </ol>
     </div>
-
-    <div class="interactive-code" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
-
-    <button id="verify-btn" class="btn-primary" onclick="checkVerification()">Verify Bio &amp; Sign In</button>
-    <button class="btn-ghost" onclick="resetForm()">Cancel</button>
-    <div id="step2-status" class="status-pill"></div>
+    
+    <div class="code-box" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
+    <button id="verify-btn" onclick="checkVerification()">Verify Bio &amp; Continue</button>
+    <button class="btn-secondary" onclick="resetForm()">Cancel &amp; Reset</button>
+    <div id="step2-status" class="status-badge"></div>
   </div>
 </div>
 
@@ -988,12 +989,12 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     const startBtn = document.getElementById('start-btn');
     
     if (!username) {
-      showStatus(statusBox, 'Please provide a valid Roblox username.', 'error');
+      showStatus(statusBox, 'Please enter your Roblox username.', 'error');
       return;
     }
 
     startBtn.disabled = true;
-    startBtn.innerText = "Querying Roblox...";
+    startBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Account...';
     statusBox.style.display = 'none';
 
     try {
@@ -1006,14 +1007,14 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       const data = await response.json();
 
       if (!response.ok) {
-        showStatus(statusBox, data.error || 'Failed to locate Roblox account.', 'error');
+        showStatus(statusBox, data.error || 'Failed to locate user.', 'error');
         return;
       }
 
       currentUserId = data.user_id;
       currentPhrase = data.phrase;
 
-      document.getElementById('target-account-label').innerText = `Target Account: @${data.username} (ID: ${data.user_id})`;
+      document.getElementById('target-account-label').innerText = `@${data.username} (ID: ${data.user_id})`;
       document.getElementById('phrase-display').innerText = currentPhrase;
 
       document.getElementById('step-1').style.display = 'none';
@@ -1022,7 +1023,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       showStatus(statusBox, 'Connection timed out or network error.', 'error');
     } finally {
       startBtn.disabled = false;
-      startBtn.innerText = "Generate Verification Token";
+      startBtn.innerText = "Generate Verification Key";
     }
   }
 
@@ -1031,7 +1032,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     const verifyBtn = document.getElementById('verify-btn');
 
     verifyBtn.disabled = true;
-    verifyBtn.innerText = "Verifying Roblox Profile...";
+    verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Inspecting Profile...';
     statusBox.style.display = 'none';
 
     try {
@@ -1049,13 +1050,13 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       if (data.verified) {
         window.location.href = '/products';
       } else {
-        showStatus(statusBox, data.message || 'Verification token not found in bio yet.', 'error');
+        showStatus(statusBox, data.message || 'Key not found in bio. Please save and retry.', 'error');
       }
     } catch (err) {
-      showStatus(statusBox, 'Failed to connect to verification services.', 'error');
+      showStatus(statusBox, 'Connection error while checking bio.', 'error');
     } finally {
       verifyBtn.disabled = false;
-      verifyBtn.innerText = "Verify Bio & Sign In";
+      verifyBtn.innerText = "Verify Bio & Continue";
     }
   }
 
@@ -1063,12 +1064,12 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     navigator.clipboard.writeText(currentPhrase);
     const box = document.getElementById('phrase-display');
     const original = box.innerText;
-    box.innerText = "Copied to Clipboard!";
+    box.innerText = "COPIED TO CLIPBOARD!";
     setTimeout(() => { box.innerText = original; }, 1200);
   }
 
   function showStatus(element, message, type) {
-    element.className = `status-pill ${type}`;
+    element.className = `status-badge ${type}`;
     element.innerText = message;
     element.style.display = 'block';
   }
@@ -1089,114 +1090,115 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
 
 DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
 <style>
-.user-profile-strip {
+.header-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--panel-subtle);
-  border: 1px solid var(--panel-border);
-  border-radius: 16px;
-  padding: 12px 18px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--panel-border);
 }
-.user-info-side {
+.user-card {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.user-avatar-big {
+.avatar-img {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   background: #000;
 }
-.user-details h3 {
+.user-meta h3 {
   font-size: 14.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: #fff;
 }
-.user-details p {
+.user-meta p {
   font-size: 12px;
   color: var(--text-dim);
 }
-
-.status-card {
-  background: var(--panel-subtle);
-  border: 1px solid var(--panel-border);
-  border-radius: 18px;
+.panel-box {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
   padding: 24px;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   text-align: center;
 }
 </style>
 
-<div class="app-container">
+<div class="wrapper">
   {% if user %}
-    <div class="user-profile-strip">
-      <div class="user-info-side">
-        <img src="{{ user.avatar_url }}" alt="Avatar" class="user-avatar-big">
-        <div class="user-details">
+    <div class="header-row">
+      <div class="user-card">
+        <img src="{{ user.avatar_url }}" alt="Avatar" class="avatar-img">
+        <div class="user-meta">
           <h3>@{{ user.name }}</h3>
-          <p>ID: {{ user.id }}</p>
+          <p>Roblox ID: {{ user.id }}</p>
         </div>
       </div>
-      <a href="/logout?next={{ request.path }}" class="nav-item" style="color: #f87171; border-color: rgba(244, 63, 94, 0.2); background: rgba(244, 63, 94, 0.05);">
-        Log Out
-      </a>
+      <a href="/logout?next={{ request.path }}" class="btn-secondary" style="margin: 0; padding: 6px 12px; font-size: 12px;">Sign Out</a>
     </div>
 
-    <h1 class="hero-title">{{ product.name }}</h1>
-    <p class="hero-subtitle">Asset Distribution Hub</p>
+    <h1 class="page-title">{{ product.name }}</h1>
+    <p class="page-subtitle">License Status &amp; Package Distribution</p>
 
     {% if is_owned %}
-      <div class="status-card" style="border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.05);">
-        <p style="color: #34d399; font-weight: 700; font-size: 15px; margin-bottom: 6px;">Whitelist Confirmed</p>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px;">Your account holds an active Parcel license for this item.</p>
-        <button onclick="downloadDirectly()" class="btn-primary">Download {{ product.file_name }}</button>
+      <div class="panel-box">
+        <div style="font-size: 32px; color: #34d399; margin-bottom: 12px;"><i class="fa-solid fa-circle-check"></i></div>
+        <p style="color: #34d399; font-weight: 600; font-size: 15px; margin-bottom: 4px;">Whitelist Active</p>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">You hold an authorized Parcel license for this module.</p>
+        <button onclick="downloadDirectly()" class="btn-action"><i class="fa-solid fa-download"></i> Download {{ product.file_name }}</button>
       </div>
     {% else %}
-      <div class="status-card" style="border-color: rgba(244, 63, 94, 0.3); background: rgba(244, 63, 94, 0.05);">
-        <p style="color: #fb7185; font-weight: 700; font-size: 15px; margin-bottom: 6px;">No License Detected</p>
-        <p style="font-size: 13px; color: var(--text-muted);">Account @{{ user.name }} does not currently hold ownership of this item on Parcel.</p>
+      <div class="panel-box">
+        <div style="font-size: 32px; color: #f87171; margin-bottom: 12px;"><i class="fa-solid fa-circle-xmark"></i></div>
+        <p style="color: #f87171; font-weight: 600; font-size: 15px; margin-bottom: 4px;">License Not Found</p>
+        <p style="font-size: 13px; color: var(--text-muted);">Account @{{ user.name }} does not own this asset on Parcel.</p>
       </div>
     {% endif %}
 
-    <a href="/products" class="btn-ghost">View All Products</a>
+    <a href="/products" class="btn-action btn-secondary"><i class="fa-solid fa-boxes-stacked"></i> All Products</a>
 
   {% else %}
-    <div id="step-1">
-      <h1 class="hero-title">{{ product.name }}</h1>
-      <p class="hero-subtitle">Input your Roblox username to verify ownership and receive your file.</p>
-      <div class="input-wrapper">
-        <label class="input-label" for="username">Roblox Username</label>
-        <input type="text" id="username" class="custom-input" placeholder="e.g. builderman" autocomplete="off" />
+    <div id="step-1" class="step">
+      <h1 class="page-title">{{ product.name }}</h1>
+      <p class="page-subtitle">Verify your Roblox account to download this product.</p>
+      
+      <div class="form-group">
+        <label for="username">Roblox Username</label>
+        <input type="text" id="username" placeholder="e.g. Megamonster8312" autocomplete="off" />
       </div>
-      <button id="start-btn" class="btn-primary" onclick="startVerification()">Begin Verification</button>
-      <a href="/products" class="btn-ghost">Browse All Products</a>
-      <div id="step1-status" class="status-pill"></div>
+      <button id="start-btn" onclick="startVerification()">Verify Ownership</button>
+      <a href="/products" class="btn-action btn-secondary"><i class="fa-solid fa-arrow-left"></i> All Products</a>
+      <div id="step1-status" class="status-badge"></div>
     </div>
 
-    <div id="step-2" style="display: none;">
-      <h1 class="hero-title">Verify Ownership</h1>
-      <p class="hero-subtitle" id="target-account-label">Target Account</p>
-      <div class="guide-box">
+    <div id="step-2" class="step" style="display: none;">
+      <h1 class="page-title">Profile Confirmation</h1>
+      <p class="page-subtitle" id="target-account-label">Target Account</p>
+      
+      <div class="instructions">
         <ol>
-          <li>Click phrase to copy to clipboard.</li>
-          <li>Paste into your Roblox Profile <b>About Me / Bio</b>.</li>
-          <li>Save changes and press verify.</li>
+          <li>Click the box below to copy your temporary token.</li>
+          <li>Paste it into Roblox Profile <b>Settings &rarr; About Me</b>.</li>
+          <li>Save changes on Roblox and press verify below.</li>
         </ol>
       </div>
-      <div class="interactive-code" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
-      <button id="verify-btn" class="btn-primary" onclick="checkVerification()">Verify Bio &amp; Download</button>
-      <button class="btn-ghost" onclick="resetForm()">Cancel</button>
-      <div id="step2-status" class="status-pill"></div>
+      
+      <div class="code-box" id="phrase-display" title="Click to copy" onclick="copyPhrase()">...</div>
+      <button id="verify-btn" onclick="checkVerification()">Verify Bio &amp; Fetch File</button>
+      <button class="btn-secondary" onclick="resetForm()">Cancel</button>
+      <div id="step2-status" class="status-badge"></div>
     </div>
 
-    <div id="step-3" style="display: none;">
-      <h1 class="hero-title">Verified!</h1>
-      <p class="hero-subtitle">License confirmed. Your asset download has commenced.</p>
-      <a href="/products" class="btn-ghost">Go to Products Dashboard</a>
+    <div id="step-3" class="step" style="display: none; text-align: center;">
+      <div style="font-size: 40px; color: #34d399; margin-bottom: 14px;"><i class="fa-solid fa-circle-check"></i></div>
+      <h1 class="page-title">Verified!</h1>
+      <p class="page-subtitle">License confirmed. Starting your download automatically...</p>
+      <a href="/products" class="btn-action btn-secondary" style="margin-top: 20px;">Return to Dashboard</a>
     </div>
   {% endif %}
 </div>
@@ -1231,10 +1233,10 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       if (data.file_data) {
         triggerBlobDownload(data.file_data, data.filename || expectedFileName);
       } else {
-        alert(data.error || "Download encountered an error.");
+        alert(data.error || "Download failed.");
       }
     } catch(err) {
-      alert("Error contacting file servers.");
+      alert("Error contacting server.");
     }
   }
 
@@ -1252,7 +1254,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     }
 
     startBtn.disabled = true;
-    startBtn.innerText = "Checking Parcel Whitelist...";
+    startBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Whitelist...';
     statusBox.style.display = 'none';
 
     try {
@@ -1270,23 +1272,23 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       const data = await response.json();
 
       if (!response.ok) {
-        showStatus(statusBox, data.error || 'Failed to authenticate account.', 'error');
+        showStatus(statusBox, data.error || 'Failed to verify account.', 'error');
         return;
       }
 
       currentUserId = data.user_id;
       currentPhrase = data.phrase;
 
-      document.getElementById('target-account-label').innerText = `Target Account: @${data.username} (ID: ${data.user_id})`;
+      document.getElementById('target-account-label').innerText = `@${data.username} (ID: ${data.user_id})`;
       document.getElementById('phrase-display').innerText = currentPhrase;
 
       document.getElementById('step-1').style.display = 'none';
       document.getElementById('step-2').style.display = 'block';
     } catch (err) {
-      showStatus(statusBox, 'Connection timed out or network error.', 'error');
+      showStatus(statusBox, 'Connection timed out or server unavailable.', 'error');
     } finally {
       startBtn.disabled = false;
-      startBtn.innerText = "Begin Verification";
+      startBtn.innerText = "Verify Ownership";
     }
   }
 
@@ -1295,7 +1297,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     const verifyBtn = document.getElementById('verify-btn');
 
     verifyBtn.disabled = true;
-    verifyBtn.innerText = "Inspecting Profile Bio...";
+    verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Checking Bio...';
     statusBox.style.display = 'none';
 
     try {
@@ -1319,15 +1321,15 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
         document.getElementById('step-2').style.display = 'none';
         document.getElementById('step-3').style.display = 'block';
         triggerBlobDownload(data.file_data, data.filename || expectedFileName);
-        setTimeout(() => { window.location.reload(); }, 1400);
+        setTimeout(() => { window.location.reload(); }, 1600);
       } else {
-        showStatus(statusBox, data.message || 'Token not discovered in profile bio yet.', 'error');
+        showStatus(statusBox, data.message || 'Code not found in bio. Please retry.', 'error');
       }
     } catch (err) {
       showStatus(statusBox, 'Connection timed out while checking bio.', 'error');
     } finally {
       verifyBtn.disabled = false;
-      verifyBtn.innerText = "Verify Bio & Download";
+      verifyBtn.innerText = "Verify Bio & Fetch File";
     }
   }
 
@@ -1335,12 +1337,12 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     navigator.clipboard.writeText(currentPhrase);
     const box = document.getElementById('phrase-display');
     const original = box.innerText;
-    box.innerText = "Copied!";
-    setTimeout(() => { box.innerText = original; }, 1000);
+    box.innerText = "COPIED TO CLIPBOARD!";
+    setTimeout(() => { box.innerText = original; }, 1200);
   }
 
   function showStatus(element, message, type) {
-    element.className = `status-pill ${type}`;
+    element.className = `status-badge ${type}`;
     element.innerText = message;
     element.style.display = 'block';
   }
@@ -1352,6 +1354,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     document.getElementById('step1-status').style.display = 'none';
     document.getElementById('step2-status').style.display = 'none';
     document.getElementById('step-2').style.display = 'none';
+    document.getElementById('step-3').style.display = 'none';
     document.getElementById('step-1').style.display = 'block';
   }
 </script>
@@ -1377,7 +1380,7 @@ def serve_static_favicon_files():
 def index():
     return render_template_string(
         LANDING_HTML,
-        title="MGST Retail - Home",
+        title="MGST Retail",
         mega_avatar=MEGA_AVATAR_URL,
         stefan_avatar=STEFAN_AVATAR_URL,
     )
@@ -1658,7 +1661,7 @@ def dynamic_product_verify(slug):
         "message": "Phrase not found in your bio. Make sure to save your profile changes and try again.",
     })
 
-# ─── Vercel & Local Execution Entry Point ─────────────────────────
+# ─── Entry Point ──────────────────────────────────────────────────
 if __name__ == "__main__":
-    port = int(os.environ.get("SERVER_PORT", os.environ.get("PORT", 9021)))[span_82](start_span)[span_82](end_span)
-    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)[span_83](start_span)[span_83](end_span)
+    port = int(os.environ.get("SERVER_PORT", os.environ.get("PORT", 9021)))
+    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
