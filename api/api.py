@@ -473,7 +473,6 @@ button:disabled {
       <a href="/" class="nav-btn">Home</a>
       <a href="/products" class="nav-btn">Products</a>
       <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="nav-btn"><i class="si si-discord" style="color: #5865F2;"></i> Discord</a>
-      <a href="mailto:mega@mgst.megamonster8312.win" class="nav-btn"><i class="si si-minutemailer"></i> Email</a>
       {% if session.get('user') %}
         <a href="/products" class="nav-btn primary" style="padding: 4px 10px;">
           <img src="{{ session.get('user').avatar_url }}" style="width: 20px; height: 20px; border-radius: 50%;">
@@ -550,7 +549,6 @@ LANDING_HTML = BASE_LAYOUT + """
 
   <h2 class="section-header">Contact</h2>
   <p class="description" style="margin-bottom: 24px;">
-    Email: <a href="mailto:mega@mgst.megamonster8312.win" class="contact-link">mega@mgst.megamonster8312.win</a><br>
     Discord: <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="contact-link">discord.gg/NghYfG7TjU</a>
   </p>
 
