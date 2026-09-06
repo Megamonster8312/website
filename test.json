@@ -1,0 +1,144 @@
+{
+  "name": "Deep Waters",
+  "description": "Experience blues & bubbles, inspired by the Wii Homebrew Channel, for a calming chat vibe.",
+  "version": "2.5.0",
+  "authors": [
+    {
+      "name": "Cyclone",
+      "id": "605791172530536449"
+    }
+  ],
+  "spec": 2,
+  "semanticColors": {
+    "HEADER_PRIMARY": ["#EBF3FC"],
+    "HEADER_SECONDARY": ["#B2C7DF"],
+    "TEXT_NORMAL": ["#E8F2FD"],
+    "TEXT_MUTED": ["#8CA4C2"],
+    "TEXT_PRIMARY": ["#E8F2FD"],
+    "TEXT_LINK": ["#67B8FE"],
+    "INTERACTIVE_NORMAL": ["#97BDDF"],
+    "INTERACTIVE_HOVER": ["#CFE5FC"],
+    "INTERACTIVE_ACTIVE": ["#FFFFFF"],
+    "INTERACTIVE_MUTED": ["#415872"],
+    "BACKGROUND_PRIMARY": ["#101A26"],
+    "BG_BASE_PRIMARY": ["#101A26"],
+    "CARD_PRIMARY_BG": ["#131F2E"],
+    "BACKGROUND_SECONDARY": ["#0B131C"],
+    "BG_BASE_SECONDARY": ["#0B131C"],
+    "CARD_SECONDARY_BG": ["#172538"],
+    "BACKGROUND_SECONDARY_ALT": ["#080E16"],
+    "BACKGROUND_TERTIARY": ["#070B10"],
+    "BG_BASE_TERTIARY": ["#070B10"],
+    "BACKGROUND_ACCENT": ["#1F334A"],
+    "BACKGROUND_MOBILE_PRIMARY": ["#101A26"],
+    "BACKGROUND_MOBILE_SECONDARY": ["#0B131C"],
+    "BACKGROUND_MESSAGE_HOVER": ["#1A2A3D59"],
+    "BACKGROUND_MODIFIER_HOVER": ["#1D2E4266"],
+    "BACKGROUND_MODIFIER_ACTIVE": ["#253D5780"],
+    "BACKGROUND_MODIFIER_SELECTED": ["#28426099"],
+    "BACKGROUND_MODIFIER_ACCENT": ["#365E87"],
+    "BACKGROUND_MENTIONED": ["#3399FF26"],
+    "BACKGROUND_MENTIONED_HOVER": ["#3399FF38"],
+    "CHANNELTEXTAREA_BACKGROUND": ["#152232"],
+    "REDESIGN_CHAT_INPUT_BACKGROUND": ["#152232"],
+    "REDESIGN_ACTIVITY_CARD_BACKGROUND": ["#172538"],
+    "REDESIGN_BUTTON_SECONDARY_BACKGROUND": ["#1D3047"],
+    "REDESIGN_BUTTON_SECONDARY_BORDER": ["#2E4A6D"],
+    "REDESIGN_BUTTON_TERTIARY_BACKGROUND": ["#172538"],
+    "REDESIGN_CHANNEL_CATEGORY_NAME_TEXT": ["#8CA4C2"],
+    "REDESIGN_CHANNEL_NAME_TEXT": ["#CFE0F2"],
+    "CHANNELS_DEFAULT": ["#8CA4C2"],
+    "CHANNEL_ICON": ["#688EB5"],
+    "THREAD_CHANNEL_SPINE": ["#2E4A6D"]
+  },
+  "rawColors": {
+    "PRIMARY_100": "#F2F7FD",
+    "PRIMARY_200": "#E8F2FD",
+    "PRIMARY_330": "#B2C7DF",
+    "PRIMARY_360": "#67B8FE",
+    "PRIMARY_400": "#3B8ED9",
+    "PRIMARY_460": "#101A26",
+    "PRIMARY_500": "#225686",
+    "PRIMARY_530": "#3B8ED9",
+    "PRIMARY_600": "#0B131C",
+    "PRIMARY_630": "#131F2E",
+    "PRIMARY_645": "#0E1824",
+    "PRIMARY_660": "#070B10",
+    "PRIMARY_700": "#2E4A6D",
+    "PRIMARY_800": "#070B10",
+    "BRAND_230": "#CFE5FC",
+    "BRAND_260": "#A9D0FA",
+    "BRAND_360": "#67B8FE",
+    "BRAND_500": "#2E7CCE",
+    "BRAND_560": "#225FAC",
+    "PLUM_3": "#E8F2FD",
+    "PLUM_4": "#B2C7DF",
+    "PLUM_6": "#8CA4C2",
+    "PLUM_10": "#67B8FE",
+    "PLUM_11": "#1D3047",
+    "PLUM_15": "#253D57",
+    "PLUM_16": "#3B8ED9",
+    "PLUM_17": "#172538",
+    "PLUM_20": "#0B131C",
+    "PLUM_24": "#67B8FE",
+    "ROLE_DEFAULT": "#8CA4C2",
+    "YELLOW_260": "#E2B85E",
+    "GREEN_260": "#38B383",
+    "RED_260": "#E05A65",
+    "GUILD_BOOSTING_PINK": "#4EAAF8",
+    "GUILD_BOOSTING_PURPLE": "#2E7CCE",
+    "BLUE_330": "#67B8FE",
+    "BLUE_345": "#3B8ED9",
+    "WHITE_500": "#F2F7FD",
+    "WHITE_630": "#B2C7DF"
+  },
+  "plus": {
+    "version": "1",
+    "customOverlays": true,
+    "icons": {
+      "ic_radio_circle_checked": "#2E7CCE",
+      "ic_radio_circle_checked__overlay": "#FFFFFF",
+      "ic_radio_square_24px": "#2E4A6D",
+      "ic_radio_square_checked_24px": "#2E7CCE",
+      "ic_radio_square_checked_24px__overlay": "#FFFFFF",
+      "ic_selection_checked_24px": "#2E7CCE",
+      "ic_selection_checked_24px__overlay": "#FFFFFF",
+      "StatusOnline": "#38B383",
+      "StatusMobileOnline": "#38B383",
+      "StatusIdle": "#E2B85E",
+      "StatusDND": "#E05A65",
+      "StatusOffline": "#415872",
+      "StatusStreaming": "#6759E6"
+    },
+    "highlight": {
+      "effect": "bubble",
+      "color": "#3B8ED9"
+    }
+  },
+  "background": {
+    "blur": 0.1,
+    "url": "https://raw.githubusercontent.com/Yoned-Mikay/horizontest/main/new.png",
+    "alpha": 0.4
+  },
+  "typography": {
+    "fontPrimary": "'Lato', sans-serif",
+    "fontSecondary": "'Roboto', sans-serif",
+    "sizeNormal": "14px",
+    "sizeLarge": "16px",
+    "sizeSmall": "12px",
+    "textShadow": "0px 1px 3px rgba(0, 0, 0, 0.5)"
+  },
+  "shadows": {
+    "card": "0px 4px 6px rgba(0, 0, 0, 0.25)",
+    "button": "0px 2px 4px rgba(0, 0, 0, 0.35)"
+  },
+  "animations": {
+    "hover": {
+      "card": "float",
+      "button": "pulse"
+    },
+    "click": {
+      "button": "ripple"
+    }
+  }
+}
