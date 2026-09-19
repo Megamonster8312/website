@@ -11,7 +11,7 @@ SHUTDOWN_MESSAGE = (
 @app.route("/", defaults={"path": ""}, methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 @app.route("/<path:path>", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 def shutdown(path):
-    response = Response(SHUTDOWN_MESSAGE, status=410, mimetype="text/plain")
+    response = Response(SHUTDOWN_MESSAGE, status=402, mimetype="text/plain")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
 
