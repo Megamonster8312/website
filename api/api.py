@@ -65,7 +65,7 @@ STEFAN_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-289E0F985F5C66DC
 
 WORDS = [
     "apple", "banana", "robot", "dragon", "galaxy", "rocket", "forest",
-    "ocean", "planet", "thunder", "shadow", "castle", "bridge", "silver",
+    "ocean", "planet", "thunder", "shadow", "furby", "bridge", "silver",
     "golden", "wizard", "falcon", "comet", "island", "crystal", "ember"
 ]
 
