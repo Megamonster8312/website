@@ -1,7 +1,6 @@
 import base64
 import datetime
 from functools import wraps
-import json
 import os
 import random
 import secrets
@@ -32,28 +31,16 @@ FIREBASE_DATABASE_URL = os.environ.get(
     "FIREBASE_DATABASE_URL",
     "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
 )
-FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
-FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
+FIREBASE_CRED_PATH = "serviceAccountKey.json"
 
 try:
     if not firebase_admin._apps:
-        cred = None
-        if FIREBASE_RAW_JSON:
-            cert_dict = json.loads(FIREBASE_RAW_JSON)
-            cred = credentials.Certificate(cert_dict)
-        elif os.path.exists(FIREBASE_CRED_PATH):
-            cred = credentials.Certificate(FIREBASE_CRED_PATH)
-
-        options = {
+        cred = credentials.Certificate(FIREBASE_CRED_PATH)
+        firebase_admin.initialize_app(cred, options={
             "databaseURL": FIREBASE_DATABASE_URL,
-        }
-
-        if cred:
-            firebase_admin.initialize_app(cred, options)
-        else:
-            firebase_admin.initialize_app(options=options)
+        })
 except Exception as e:
-    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
+    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)   
 
 # Global Configuration
 PARCEL_API_URL = os.environ.get("PARCEL_API_URL", "https://whitelist.parcelroblox.com/v1/check")
