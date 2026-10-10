@@ -1,58 +1,50 @@
-import base64
-import datetime
-from functools import wraps
 import os
+import json
+import base64
 import random
 import secrets
-import sys
-import firebase_admin
-from firebase_admin import credentials, db
+import requests
 from flask import (
     Flask,
-    Response,
-    abort,
-    jsonify,
-    redirect,
-    render_template_string,
     request,
-    send_from_directory,
     session,
+    redirect,
     url_for,
+    render_template_string,
+    Response,
+    jsonify,
+    abort,
+    send_from_directory,
 )
-import requests
 
-# ─── Config & Initialization ─────────────────────────────────────
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "mgst_retail_glassmorphism_secret_key_2026")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(BASE_DIR, "data.json")
+SECRET_KEY_FILE = os.path.join(BASE_DIR, "secret.key")
 
-FIREBASE_DATABASE_URL = os.environ.get(
-    "FIREBASE_DATABASE_URL",
-    "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
-)
-FIREBASE_CRED_PATH = "serviceAccountKey.json"
+# Persistent Flask secret key
+if os.path.exists(SECRET_KEY_FILE):
+    with open(SECRET_KEY_FILE, "rb") as f:
+        app.secret_key = f.read()
+else:
+    generated_key = secrets.token_bytes(32)
+    with open(SECRET_KEY_FILE, "wb") as f:
+        f.write(generated_key)
+    app.secret_key = generated_key
 
-try:
-    if not firebase_admin._apps:
-        cred = credentials.Certificate(FIREBASE_CRED_PATH)
-        firebase_admin.initialize_app(cred, options={
-            "databaseURL": FIREBASE_DATABASE_URL,
-        })
-except Exception as e:
-    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)   
-
-# Global Configuration
-PARCEL_API_URL = os.environ.get("PARCEL_API_URL", "https://whitelist.parcelroblox.com/v1/check")
-HARDCODED_PARCEL_HUB_ID = os.environ.get("PARCEL_HUB_ID", "6a78c41a95c5255d426aec2b")
+# Hardcoded Global Parcel Configuration
+PARCEL_API_URL = "https://whitelist.parcelroblox.com/v1/check"
+HARDCODED_PARCEL_HUB_ID = "6a78c41a95c5255d426aec2b"
 
 # Staff Headshot URLs
 MEGA_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-905C900F9D63CEB672F156670DE6A7BD-Png/150/150/AvatarHeadshot/Png/noFilter"
 STEFAN_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-289E0F985F5C66DCDD60E16D3B38D311-Png-Background/150/150/AvatarHeadshot/Webp/noFilter"
 
+# Common word list for Roblox verification phrase generation
 WORDS = [
     "apple", "banana", "robot", "dragon", "galaxy", "rocket", "forest",
-    "ocean", "planet", "thunder", "shadow", "furby", "bridge", "silver",
+    "ocean", "planet", "thunder", "shadow", "castle", "bridge", "silver",
     "golden", "wizard", "falcon", "comet", "island", "crystal", "ember"
 ]
 
@@ -62,29 +54,27 @@ session_http.headers.update({
     "Accept": "application/json",
 })
 
-# ─── Firebase Database Layer ──────────────────────────────────────
-def load_data():
-    try:
-        ref = db.reference("retail_data")
-        data = ref.get()
-        if data and isinstance(data, dict):
-            return data
-    except Exception as e:
-        print(f"[Firebase read error] {e}", file=sys.stderr)
 
-    # Fallback to local data.json if available in repository
-    local_data_file = os.path.join(BASE_DIR, "data.json")
-    if os.path.exists(local_data_file):
-        try:
-            with open(local_data_file, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as err:
-            print(f"[Local data.json read error] {err}", file=sys.stderr)
-    return {}
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        print(f"[Warning] {DATA_FILE} not found!")
+        return {}
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"[Error reading data.json] {e}")
+        return {}
+
 
 def load_products():
     data = load_data()
-    return data.get("products", {})
+    if "products" in data and isinstance(data["products"], dict):
+        return data["products"]
+    if isinstance(data, dict) and "blacklist" not in data:
+        return data
+    return {}
+
 
 def check_blacklist(user_id: int, username: str) -> tuple[bool, str]:
     data = load_data()
@@ -99,7 +89,7 @@ def check_blacklist(user_id: int, username: str) -> tuple[bool, str]:
     if blacklisted_groups:
         try:
             url = f"https://groups.roblox.com/v2/users/{user_id}/groups/roles"
-            res = session_http.get(url, timeout=(4, 4))
+            res = session_http.get(url, timeout=(3, 3))
             if res.status_code == 200:
                 user_groups = res.json().get("data", [])
                 user_group_map = {
@@ -124,80 +114,82 @@ def check_blacklist(user_id: int, username: str) -> tuple[bool, str]:
                                 f"Access Denied: You are blacklisted due to membership in group '{group_name}'.",
                             )
         except Exception as e:
-            print(f"[Error checking group blacklist] {e}", file=sys.stderr)
+            print(f"[Error checking group blacklist] {e}")
 
     return False, ""
 
+
 def check_parcel_whitelist(product_id: str, user_id: int) -> bool:
-    if not product_id:
+    if not product_id or "REPLACE" in str(product_id):
         return False
+
     params = {
         "hubID": HARDCODED_PARCEL_HUB_ID,
-        "productID": product_id,
-        "robloxID": user_id,
+        "productID": str(product_id),
+        "robloxID": int(user_id),
     }
     try:
         res = session_http.get(PARCEL_API_URL, params=params, timeout=(4, 4))
         if res.status_code == 200:
             data = res.json()
             return bool(data.get("details", {}).get("owned", False))
-        print(f"[Parcel API] HTTP {res.status_code}", file=sys.stderr)
+        print(f"[Parcel API] HTTP {res.status_code} for productID {product_id}")
     except Exception as e:
-        print(f"[Parcel API Error] {e}", file=sys.stderr)
+        print(f"[Parcel API Error] {e}")
     return False
+
 
 def generate_phrase(word_count: int = 6) -> str:
     return " ".join(random.sample(WORDS, word_count))
+
 
 def get_roblox_user(username: str) -> dict | None:
     url = "https://users.roblox.com/v1/usernames/users"
     payload = {"usernames": [username], "excludeBannedUsers": False}
     try:
-        res = session_http.post(url, json=payload, timeout=(4, 4))
+        res = session_http.post(url, json=payload, timeout=(3, 3))
         if res.status_code == 200:
             data = res.json().get("data", [])
             if data:
                 return {"id": data[0]["id"], "name": data[0]["name"]}
     except Exception as e:
-        print(f"[Error fetching Roblox user] {e}", file=sys.stderr)
+        print(f"[Error fetching Roblox user] {e}")
     return None
+
 
 def get_roblox_bio(user_id: int) -> str | None:
     url = f"https://users.roblox.com/v1/users/{user_id}"
     try:
-        res = session_http.get(url, timeout=(4, 4))
+        res = session_http.get(url, timeout=(3, 3))
         if res.status_code == 200:
             return res.json().get("description", "")
     except Exception as e:
-        print(f"[Error fetching Roblox bio] {e}", file=sys.stderr)
+        print(f"[Error fetching Roblox bio] {e}")
     return None
+
 
 def get_roblox_avatar(user_id: int) -> str:
     url = f"https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={user_id}&size=150x150&format=Png&isCircular=true"
     try:
-        res = session_http.get(url, timeout=(4, 4))
+        res = session_http.get(url, timeout=(3, 3))
         if res.status_code == 200:
             data = res.json().get("data", [])
             if data and "imageUrl" in data[0]:
                 return data[0]["imageUrl"]
     except Exception as e:
-        print(f"[Error fetching avatar] {e}", file=sys.stderr)
+        print(f"[Error fetching avatar] {e}")
     return "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png"
 
-def get_file_payload_base64(file_name: str):
-    # Checks repository root and static assets directory
-    possible_paths = [
-        os.path.join(BASE_DIR, file_name),
-        os.path.join(BASE_DIR, "static", file_name),
-        os.path.join(BASE_DIR, "assets", file_name)
-    ]
-    for path in possible_paths:
-        if os.path.exists(path):
-            with open(path, "rb") as f:
-                return base64.b64encode(f.read()).decode("utf-8")
-    return None
 
-# ─── Template Layers ─────────────────────────────────────────────
+def get_file_payload_base64(file_name: str):
+    file_path = os.path.join(BASE_DIR, file_name)
+    if not os.path.exists(file_path):
+        return None
+    with open(file_path, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
+
+
+# ─── Base Layout HTML ──────────────────────────────────────────
 BASE_LAYOUT = """
 <!DOCTYPE html>
 <html lang="en">
@@ -459,7 +451,7 @@ button:disabled {
     <div class="nav-links">
       <a href="/" class="nav-btn">Home</a>
       <a href="/products" class="nav-btn">Products</a>
-      <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="nav-btn"><i class="si si-discord" style="color: #5865F2;"></i> Discord</a>
+      <a href="https://discord.gg/EHbtXakJDJ" target="_blank" class="nav-btn"><i class="si si-discord" style="color: #5865F2;"></i> Discord</a>
       {% if session.get('user') %}
         <a href="/products" class="nav-btn primary" style="padding: 4px 10px;">
           <img src="{{ session.get('user').avatar_url }}" style="width: 20px; height: 20px; border-radius: 50%;">
@@ -503,13 +495,6 @@ LANDING_HTML = BASE_LAYOUT + """
   font-size: 12px;
   color: #777777;
 }
-.contact-link {
-  color: #ffffff;
-  text-decoration: underline;
-}
-.contact-link:hover {
-  color: #cccccc;
-}
 </style>
 
 <div class="wrapper">
@@ -526,18 +511,13 @@ LANDING_HTML = BASE_LAYOUT + """
       <p>Owner</p>
     </div>
   </div>
-  <div class="staff-card" style="margin-bottom: 16px;">
+  <div class="staff-card" style="margin-bottom: 24px;">
     <img src="{{ stefan_avatar }}" alt="stefan">
     <div class="staff-meta">
       <h4>stefan (stefan_2562)</h4>
       <p>Co-owner</p>
     </div>
   </div>
-
-  <h2 class="section-header">Contact</h2>
-  <p class="description" style="margin-bottom: 24px;">
-    Discord: <a href="https://discord.gg/NghYfG7TjU" target="_blank" class="contact-link">discord.gg/NghYfG7TjU</a>
-  </p>
 
   <a href="/products" class="btn-action">View Products &rarr;</a>
 </div>
@@ -657,22 +637,28 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
   <h2 class="section-header">Products Dashboard</h2>
 
   <div class="product-list">
-    {% for p in products %}
-      <div class="product-card">
-        <div class="product-info">
-          <h4>{{ p.name }}</h4>
-          <p>/files/{{ p.slug }}</p>
+    {% if products %}
+      {% for p in products %}
+        <div class="product-card">
+          <div class="product-info">
+            <h4>{{ p.name }}</h4>
+            <p>/files/{{ p.slug }}</p>
+          </div>
+          <div class="product-status">
+            {% if p.owned %}
+              <span class="badge badge-owned">Owned</span>
+              <button class="btn-download-sm" onclick="downloadProduct('{{ p.slug }}')">Download</button>
+            {% else %}
+              <span class="badge badge-unowned">Not Owned</span>
+            {% endif %}
+          </div>
         </div>
-        <div class="product-status">
-          {% if p.owned %}
-            <span class="badge badge-owned">Owned</span>
-            <button class="btn-download-sm" onclick="downloadProduct('{{ p.slug }}')">Download</button>
-          {% else %}
-            <span class="badge badge-unowned">Not Owned</span>
-          {% endif %}
-        </div>
+      {% endfor %}
+    {% else %}
+      <div style="text-align: center; padding: 24px; color: #666; font-size: 13.5px;">
+        No products loaded. Ensure data.json has a valid "products" configuration.
       </div>
-    {% endfor %}
+    {% endif %}
   </div>
 </div>
 
@@ -711,6 +697,7 @@ PRODUCTS_DASHBOARD_HTML = BASE_LAYOUT + """
 
 VERIFY_GATE_HTML = BASE_LAYOUT + """
 <div class="wrapper">
+  <!-- Step 1 -->
   <div id="step-1" class="step active">
     <h1 class="page-title">Account Login</h1>
     <p class="description">Enter your Roblox username to verify ownership and access downloads.</p>
@@ -723,6 +710,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
     <div id="step1-status" class="status-badge"></div>
   </div>
 
+  <!-- Step 2 -->
   <div id="step-2" class="step">
     <h1 class="page-title">Verify Ownership</h1>
     <p class="description" id="target-account-label">Target Account</p>
@@ -810,7 +798,7 @@ VERIFY_GATE_HTML = BASE_LAYOUT + """
       if (data.verified) {
         window.location.href = '/products';
       } else {
-        showStatus(statusBox, data.message || 'Code not found in bio. Please retry.', 'error');
+        showStatus(statusBox, data.message || 'Code not found in bio. Please save and retry.', 'error');
       }
     } catch (err) {
       showStatus(statusBox, 'Connection error while checking bio.', 'error');
@@ -919,13 +907,14 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
     {% else %}
       <div class="panel-box">
         <p style="color: #f87171; font-weight: 600; font-size: 14px; margin-bottom: 6px;">Not Owned</p>
-        <p style="font-size: 13px; color: #777777;">Account @{{ user.name }} does not own this item.</p>
+        <p style="font-size: 13px; color: #777777;">Account @{{ user.name }} does not own this item on Parcel.</p>
       </div>
     {% endif %}
 
     <a href="/products" class="btn-action btn-secondary">All Products</a>
 
   {% else %}
+    <!-- Step 1 -->
     <div id="step-1" class="step active">
       <h1 class="page-title">{{ product.name }}</h1>
       <p class="description">Enter your Roblox username to verify ownership.</p>
@@ -938,6 +927,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       <div id="step1-status" class="status-badge"></div>
     </div>
 
+    <!-- Step 2 -->
     <div id="step-2" class="step">
       <h1 class="page-title">Verify Ownership</h1>
       <p class="description" id="target-account-label">Target Account</p>
@@ -954,6 +944,7 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
       <div id="step2-status" class="status-badge"></div>
     </div>
 
+    <!-- Step 3 -->
     <div id="step-3" class="step">
       <h1 class="page-title">Verified</h1>
       <p class="description">Ownership confirmed. Download starting...</p>
@@ -1122,7 +1113,8 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
 </html>
 """
 
-# ─── Static Asset Handlers ───────────────────────────────────────
+
+# ─── Static Files & Favicon ─────────────────────────────────────
 @app.route("/apple-touch-icon.png")
 @app.route("/favicon-32x32.png")
 @app.route("/favicon-16x16.png")
@@ -1130,12 +1122,24 @@ DYNAMIC_PRODUCT_HTML = BASE_LAYOUT + """
 @app.route("/site.webmanifest")
 def serve_static_favicon_files():
     filename = request.path.lstrip("/")
-    for search_dir in [BASE_DIR, os.path.join(BASE_DIR, "static")]:
-        if os.path.exists(os.path.join(search_dir, filename)):
-            return send_from_directory(search_dir, filename)
+    if os.path.exists(os.path.join(BASE_DIR, filename)):
+        return send_from_directory(BASE_DIR, filename)
     abort(404)
 
-# ─── Routes ──────────────────────────────────────────────────────
+
+# ─── Proxy Endpoint mimicking Parcel Whitelist Check ─────────────
+@app.route("/v1/check", methods=["GET"])
+def parcel_check_proxy():
+    # Pass query params (hubID, productID, robloxID) directly to the legitimate Parcel API
+    params = request.args.to_dict()
+    try:
+        res = session_http.get(PARCEL_API_URL, params=params, timeout=(5, 5))
+        return Response(res.content, status=res.status_code, mimetype="application/json")
+    except Exception as e:
+        return jsonify({"error": f"Failed to contact Parcel API: {str(e)}"}), 502
+
+
+# ─── Page Routes ────────────────────────────────────────────────
 @app.route("/")
 def index():
     return render_template_string(
@@ -1145,6 +1149,7 @@ def index():
         stefan_avatar=STEFAN_AVATAR_URL,
     )
 
+
 @app.route("/logout")
 def logout():
     session.clear()
@@ -1152,6 +1157,7 @@ def logout():
     if next_url and next_url.startswith("/"):
         return redirect(next_url)
     return redirect(url_for("index"))
+
 
 @app.route("/products")
 def products_page():
@@ -1164,13 +1170,14 @@ def products_page():
     products_list = []
 
     for slug, info in products_raw.items():
-        is_owned = check_parcel_whitelist(info.get("parcel_product_id"), user_id)
-        products_list.append({
-            "slug": slug,
-            "name": info.get("name", slug),
-            "file_name": info.get("file_name", ""),
-            "owned": is_owned
-        })
+        if isinstance(info, dict):
+            is_owned = check_parcel_whitelist(info.get("parcel_product_id"), user_id)
+            products_list.append({
+                "slug": info.get("slug", slug),
+                "name": info.get("name", slug),
+                "file_name": info.get("file_name", ""),
+                "owned": is_owned
+            })
 
     return render_template_string(
         PRODUCTS_DASHBOARD_HTML,
@@ -1178,6 +1185,7 @@ def products_page():
         user=user,
         products=products_list
     )
+
 
 @app.route("/api/auth/start", methods=["POST"])
 def auth_start():
@@ -1202,6 +1210,7 @@ def auth_start():
         "phrase": phrase,
     })
 
+
 @app.route("/api/auth/verify", methods=["POST"])
 def auth_verify():
     data = request.get_json(silent=True) or {}
@@ -1219,7 +1228,7 @@ def auth_verify():
         url = f"https://users.roblox.com/v1/users/{user_id}"
         username = "Unknown"
         try:
-            res = session_http.get(url, timeout=(4, 4))
+            res = session_http.get(url, timeout=(3, 3))
             if res.status_code == 200:
                 username = res.json().get("name", "Unknown")
         except Exception:
@@ -1240,6 +1249,7 @@ def auth_verify():
         "message": "Phrase not found in your bio. Make sure to save your profile changes and try again."
     })
 
+
 @app.route("/api/user/download/<slug>")
 def user_download_product(slug):
     user = session.get("user")
@@ -1259,12 +1269,13 @@ def user_download_product(slug):
     file_name = product.get("file_name")
     file_payload = get_file_payload_base64(file_name)
     if not file_payload:
-        return jsonify({"error": f"File '{file_name}' not found in repository root or assets directory."}), 404
+        return jsonify({"error": f"File '{file_name}' not found on server."}), 404
 
     return jsonify({
         "file_data": file_payload,
         "filename": file_name
     })
+
 
 @app.route("/files/<slug>")
 def dynamic_product_page(slug):
@@ -1294,6 +1305,7 @@ def dynamic_product_page(slug):
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
     return response
+
 
 @app.route("/files/<slug>/api/start", methods=["POST"])
 def dynamic_product_start(slug):
@@ -1342,6 +1354,7 @@ def dynamic_product_start(slug):
         "phrase": phrase,
     })
 
+
 @app.route("/files/<slug>/api/verify", methods=["POST"])
 def dynamic_product_verify(slug):
     products = load_products()
@@ -1388,7 +1401,7 @@ def dynamic_product_verify(slug):
             return (
                 jsonify({
                     "verified": False,
-                    "message": f"Verified, but '{file_name}' was not found in the root directory or static assets.",
+                    "message": f"Verified, but '{file_name}' was not found in the root directory.",
                 }),
                 404,
             )
@@ -1396,7 +1409,7 @@ def dynamic_product_verify(slug):
         url = f"https://users.roblox.com/v1/users/{user_id}"
         username = "Unknown"
         try:
-            res = session_http.get(url, timeout=(4, 4))
+            res = session_http.get(url, timeout=(3, 3))
             if res.status_code == 200:
                 username = res.json().get("name", "Unknown")
         except Exception:
@@ -1421,7 +1434,7 @@ def dynamic_product_verify(slug):
         "message": "Phrase not found in your bio. Make sure to save your profile changes and try again.",
     })
 
-# ─── Entry Point ──────────────────────────────────────────────────
+
 if __name__ == "__main__":
     port = int(os.environ.get("SERVER_PORT", os.environ.get("PORT", 9021)))
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
