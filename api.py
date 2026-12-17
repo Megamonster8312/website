@@ -6,8 +6,6 @@ import os
 import random
 import secrets
 import sys
-import firebase_admin
-from firebase_admin import credentials, db
 from flask import (
     Flask,
     Response,
@@ -30,30 +28,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 FIREBASE_DATABASE_URL = os.environ.get(
     "FIREBASE_DATABASE_URL",
-    "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/"
-)
-FIREBASE_RAW_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
-FIREBASE_CRED_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
-
-try:
-    if not firebase_admin._apps:
-        cred = None
-        if FIREBASE_RAW_JSON:
-            cert_dict = json.loads(FIREBASE_RAW_JSON)
-            cred = credentials.Certificate(cert_dict)
-        elif os.path.exists(FIREBASE_CRED_PATH):
-            cred = credentials.Certificate(FIREBASE_CRED_PATH)
-
-        options = {
-            "databaseURL": FIREBASE_DATABASE_URL,
-        }
-
-        if cred:
-            firebase_admin.initialize_app(cred, options)
-        else:
-            firebase_admin.initialize_app(options=options)
-except Exception as e:
-    print(f"CRITICAL: Failed to initialize Firebase Admin SDK: {e}", file=sys.stderr)
+    "https://device-streaming-272daf52-default-rtdb.europe-west1.firebasedatabase.app/",
+).rstrip("/")
+FIREBASE_DB_SECRET = os.environ.get("FIREBASE_DB_SECRET", "").strip()
 
 # Global Configuration
 PARCEL_API_URL = os.environ.get("PARCEL_API_URL", "https://whitelist.parcelroblox.com/v1/check")
@@ -66,7 +43,7 @@ STEFAN_AVATAR_URL = "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-289E0F985F5C66DC
 WORDS = [
     "apple", "banana", "robot", "dragon", "galaxy", "rocket", "forest",
     "ocean", "planet", "thunder", "shadow", "castle", "bridge", "silver",
-    "golden", "wizard", "falcon", "comet", "island", "crystal", "ember"
+    "golden", "wizard", "falcon", "comet", "island", "crystal", "ember",
 ]
 
 session_http = requests.Session()
@@ -75,13 +52,18 @@ session_http.headers.update({
     "Accept": "application/json",
 })
 
-# ─── Firebase Database Layer ──────────────────────────────────────
+# ─── Database Layer (REST API + Local Fallback) ──────────────────
 def load_data():
     try:
-        ref = db.reference("retail_data")
-        data = ref.get()
-        if data and isinstance(data, dict):
-            return data
+        url = f"{FIREBASE_DATABASE_URL}/retail_data.json"
+        params = {"auth": FIREBASE_DB_SECRET} if FIREBASE_DB_SECRET else None
+        res = session_http.get(url, params=params, timeout=(4, 4))
+        if res.status_code == 200:
+            data = res.json()
+            if data and isinstance(data, dict):
+                return data
+        else:
+            print(f"[Firebase REST read error] HTTP {res.status_code}", file=sys.stderr)
     except Exception as e:
         print(f"[Firebase read error] {e}", file=sys.stderr)
 
@@ -202,7 +184,7 @@ def get_file_payload_base64(file_name: str):
     possible_paths = [
         os.path.join(BASE_DIR, file_name),
         os.path.join(BASE_DIR, "static", file_name),
-        os.path.join(BASE_DIR, "assets", file_name)
+        os.path.join(BASE_DIR, "assets", file_name),
     ]
     for path in possible_paths:
         if os.path.exists(path):
@@ -1170,14 +1152,14 @@ def products_page():
             "slug": slug,
             "name": info.get("name", slug),
             "file_name": info.get("file_name", ""),
-            "owned": is_owned
+            "owned": is_owned,
         })
 
     return render_template_string(
         PRODUCTS_DASHBOARD_HTML,
         title="MGST Retail - Products",
         user=user,
-        products=products_list
+        products=products_list,
     )
 
 @app.route("/api/auth/start", methods=["POST"])
@@ -1231,14 +1213,14 @@ def auth_verify():
         session["user"] = {
             "id": user_id,
             "name": username,
-            "avatar_url": avatar_url
+            "avatar_url": avatar_url,
         }
 
         return jsonify({"verified": True})
 
     return jsonify({
         "verified": False,
-        "message": "Phrase not found in your bio. Make sure to save your profile changes and try again."
+        "message": "Phrase not found in your bio. Make sure to save your profile changes and try again.",
     })
 
 @app.route("/api/user/download/<slug>")
@@ -1264,7 +1246,7 @@ def user_download_product(slug):
 
     return jsonify({
         "file_data": file_payload,
-        "filename": file_name
+        "filename": file_name,
     })
 
 @app.route("/files/<slug>")
@@ -1287,7 +1269,7 @@ def dynamic_product_page(slug):
             product=product,
             slug=slug,
             user=user,
-            is_owned=is_owned
+            is_owned=is_owned,
         ),
         mimetype="text/html",
     )
@@ -1313,7 +1295,7 @@ def dynamic_product_start(slug):
     if not user_info:
         return (
             jsonify({
-                "error": f"Roblox user '{username}' could not be reached. Check spelling or try again."
+                "error": f"Roblox user '{username}' could not be reached. Check spelling or try again.",
             }),
             404,
         )
@@ -1331,7 +1313,7 @@ def dynamic_product_start(slug):
     if not check_parcel_whitelist(product_id, user_id):
         return (
             jsonify({
-                "error": f"Access Denied: Roblox user '{user_info['name']}' does not own {product.get('name', 'this product')} on Parcel."
+                "error": f"Access Denied: Roblox user '{user_info['name']}' does not own {product.get('name', 'this product')} on Parcel.",
             }),
             403,
         )
@@ -1407,7 +1389,7 @@ def dynamic_product_verify(slug):
         session["user"] = {
             "id": user_id,
             "name": username,
-            "avatar_url": avatar_url
+            "avatar_url": avatar_url,
         }
 
         return jsonify({
@@ -1422,7 +1404,7 @@ def dynamic_product_verify(slug):
         "message": "Phrase not found in your bio. Make sure to save your profile changes and try again.",
     })
 
-# ─── Vercel & Local Execution Entry Point ─────────────────────────
+# ─── Execution Entry Point ───────────────────────────────────────
 if __name__ == "__main__":
     port = int(os.environ.get("SERVER_PORT", os.environ.get("PORT", 9021)))
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
