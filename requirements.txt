@@ -1,4 +1,4 @@
-flask
-requests
-firebase-admin
-serverless-wsgi
+Flask>=3.0.0
+firebase-admin>=6.5.0
+requests>=2.31.0
+gunicorn>=22.0.0
