@@ -2646,4 +2646,4 @@ def unblock_user(target_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(host="0.0.0.0", port=2520, reloader=False, quiet=False)
+    app.run(host="0.0.0.0", port=3000, reloader=False, quiet=False)
